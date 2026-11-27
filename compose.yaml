@@ -1,0 +1,21 @@
+services:
+  dashboard:
+    image: ${DASHBOARD_IMAGE:-server-dashboard:local}
+    build: .
+    init: true
+    restart: unless-stopped
+    environment:
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set the HTTPS dashboard origin in .env}
+      INSTANCE_NAME: ${INSTANCE_NAME:-stabi}
+      # Leave empty unless you have an isolated, trusted reverse proxy.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-3000}:3000"
+    volumes:
+      - dashboard-data:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  dashboard-data:

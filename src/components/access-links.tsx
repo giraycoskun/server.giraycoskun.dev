@@ -7,7 +7,7 @@ export function AccessLinks({ localUrl, externalUrl }: Pick<CatalogEntry, "local
   ].filter(({ url }) => url);
 
   if (!links.length) {
-    return <p className="text-sm text-white/75">Local access only</p>;
+    return <p className="text-sm text-white/75">No published access links</p>;
   }
 
   return (

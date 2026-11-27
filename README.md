@@ -1,230 +1,224 @@
-# Server Home Page
+# Server Dashboard
 
-> [!IMPORTANT]
-> **Hosted website:** [server.giraycoskun.dev](https://server.giraycoskun.dev)
+A self-hosted dashboard for services and projects, with an admin board that edits content at runtime. The same application can run on multiple servers; each installation keeps its own name, catalog, links, credentials, and SQLite database.
 
-> [!TIP]
-> **Features**
-> - Responsive landing page for self-hosted services and personal projects
-> - Live service reachability badges with `Running`, `Offline`, and `Waiting` states
-> - Searchable **Port Mapper** view at `/ports`
-> - Searchable **Bash Commands Reference** view at `/commands`
-> - Remote Services and Local Services in both builds, backed by a shared service catalog
-> - Lightweight deployment pipeline using GitHub webhooks, Express, `systemd`, and Nginx
-> - Nginx routing that serves `dist-local` or `dist-external` based on request origin
+## What changed
 
-## Overview
+The dashboard is no longer tied to a build-time catalog or to `localhost`:
 
-`server.giraycoskun.dev` is a React + Vite + TypeScript dashboard for a home server. It exposes self-hosted services, personal projects, utility pages, and a small deployment webhook used to rebuild the site after GitHub pushes.
+- The landing page, Port Mapper, social links, title, logo, and favicon come from `/api/dashboard`.
+- `/admin` edits the instance name, branding, links, services, and projects without a rebuild.
+- Private entries require an administrator session, including on LAN and Tailscale.
+- Each installation owns a SQLite file; deployments use the same image with separate volumes.
+- The old dual-build (`dist-local` / `dist-external`) and source-pulling webhook deployment were retired.
 
-The shared `src/data/catalog.json` contains 16 remote services, 12 local services, and 6 projects. Services with an `externalUrl` appear under Remote Services. The local-network build shows the configured local and external URLs. The public build shows external access links and displays Local Services as an unlinked inventory.
+## Architecture
 
-## Docker service URLs
+```text
+Browser
+  └── HTTPS reverse proxy
+        └── Node/Express (one per installation)
+              ├── serves dist/ (React SPA)
+              ├── /api/dashboard (filtered public/private content)
+              ├── /api/admin/* (authenticated, validated edits)
+              └── /data/dashboard.sqlite (persistent volume)
+```
 
-Dashboard entries follow the Compose ports and active Traefik routing rules in `/home/giraycoskun/docker`. Background workers such as ShelfBridge and Lettarrboxd are omitted because they have no web interface.
+The server is a single Node process. SQLite is opened with WAL mode and a busy timeout; run one application writer per database volume. Do not put the SQLite file on a shared network filesystem.
 
-Open WebUI, Ollama, and Pi-hole do not publish web ports on the host. Their local links use HTTP hostnames through Traefik on port 80; local DNS must resolve those hostnames to the server. Authentik also uses its Traefik hostname locally to avoid the port 9001 conflict with Cronitor. External links use HTTPS hostnames; a configured Traefik route does not by itself verify public DNS or tunnel availability.
+## Local development
 
-Direct local links use `{host}` for the server address. If you open the dashboard by IP, direct links use that IP. For a DNS name, they use the detected LAN IP or, for a [Tailscale MagicDNS](https://tailscale.com/docs/features/magicdns) `.ts.net` name, the detected Tailscale IP. If address detection is unavailable, the links use the dashboard hostname.
-
-If the dashboard address and direct service address differ, set `VITE_LOCAL_HOST` to the service hostname or IP in `.env.local` and rebuild the local bundle. Use a hostname without a scheme, port, or path. For example, set it to the server's MagicDNS name if every local dashboard client uses Tailscale. HTTPS endpoints still require a certificate valid for the hostname you use.
-
-Reactive Resume uses `https://cv.giraycoskun.dev/` in both builds. Grafana occupies the host port requested by Reactive Resume's Compose mapping, so the dashboard lists its HTTPS route on port 443.
-
-Grimmory uses its [upstream icon](https://github.com/grimmory-tools/grimmory/tree/develop/frontend/public/icons), Openinary uses its [upstream logo](https://github.com/openinary/openinary), and the other added icons come from [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons). The webhook project uses the FastAPI icon.
-
-## Tech Stack
-
-- React 19
-- Vite 7
-- TypeScript 5
-- Tailwind CSS 4
-- React Router 7
-- Express 5 for the webhook listener
-- Nginx for TLS termination, reverse proxying, and static file serving
-
-## Routes
-
-| Route | Purpose |
-| --- | --- |
-| `/` | Landing page for services and projects |
-| `/ports` | Searchable port-to-service and port-to-project mapping |
-| `/network-info` | Live server LAN, Tailscale, and public IPv4 addresses |
-| `/network-info.json` | Snapshot of server IPv4 addresses taken during the build |
-| `/commands` | Searchable Linux and bash command reference |
-| `/webhook` | GitHub webhook endpoint proxied to the Express server |
-| `/webhook/health` | Health endpoint for the webhook service |
-
-## Development
-
-### Requirements
-
-- Node.js 24+ recommended
-- `pnpm`
-
-### Install
+Requirements: Node.js **24.13+** (for the built-in `node:sqlite`) and pnpm 12.
 
 ```bash
 pnpm install
+pnpm dev:api     # API on http://127.0.0.1:3000
+pnpm dev         # Vite on http://localhost:5173, proxies /api
 ```
 
-### Run locally
+Set the first administrator password. The password is read from stdin, never from a command-line argument:
 
 ```bash
-pnpm dev
+printf '%s\n' 'a-long-unique-password' | pnpm admin:password
 ```
 
-### Available scripts
+Then open `http://localhost:5173/admin` and sign in.
 
-| Command | Description |
+The dev database is `data/dashboard.sqlite` (ignored by Git). A fresh instance starts empty and private; nothing from the old catalog is seeded automatically.
+
+### Import the existing catalog
+
+In **Admin → Backup**, choose **Preview existing catalog**. The preview shows every imported entry, its local/external/source URLs, and its visibility:
+
+- services with an external URL become **Public**;
+- local-only services become **Public summary** (name, description, and icon, no links or port);
+- the four links from the old landing page are included.
+
+Nothing is written until you confirm **Replace and save**. Review the preview first, especially if you are importing on a new server such as `stabi`.
+
+## Admin board
+
+| Section | What it changes |
 | --- | --- |
-| `pnpm dev` | Start the Vite development server |
-| `pnpm build` | Run TypeScript build and create the default production bundle |
-| `pnpm build:local` | Build the local-network version into `dist-local` |
-| `pnpm build:external` | Build the public version into `dist-external` |
-| `pnpm preview` | Preview the built frontend |
-| `pnpm lint` | Run ESLint |
-| `pnpm start` | Start the Express webhook server from `src/server/webhook.tsx` |
+| General | Server name, browser title, description, owner byline, logo, favicon |
+| Services / Projects | Add, edit, delete, reorder, enable/disable, URLs, port, icon, visibility |
+| Links | Public social/useful links and their order |
+| Access | Private service hostname, network display, browser reachability checks |
+| Backup | Content export/import, legacy catalog preview, saved-change history |
 
-## Environment Setup
+Saves are transactional and revision-checked. A second tab that saves an older revision receives `409 Conflict` instead of overwriting the newer content. Each save is recorded in the change history.
 
-Vite uses `VITE_ENV` to select which addresses to include from the shared catalog.
+Content exports contain private URLs but never passwords or sessions. Operational database backups are separate and protected.
 
-`.env.local`
+## Visibility model
+
+| Visibility | Anonymous response | Signed-in response |
+| --- | --- | --- |
+| Private | Omitted entirely | Full entry |
+| Public | Name, description, icon, external/source URLs | Full entry |
+| Public summary | Name, description, icon only | Full entry |
+
+Private data, local URLs, internal ports, categories, the private hostname, and network addresses never appear in anonymous API responses. The API sends `Cache-Control: private, no-store`; do not put it behind a shared cache.
+
+## Configuration
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PUBLIC_ORIGIN` | `http://localhost:5173` | Exact browser origin; required to be HTTPS when `NODE_ENV=production` |
+| `PORT` | `3000` | API/static listen port |
+| `HOST` | `127.0.0.1` | Bind address; Docker uses `0.0.0.0` |
+| `DATABASE_PATH` | `data/dashboard.sqlite` | SQLite file; Docker uses `/data/dashboard.sqlite` |
+| `INSTANCE_NAME` | `Server` | Name used only when creating a new database |
+| `ADMIN_PASSWORD_FILE` | unset | Optional file read once to bootstrap the first password |
+| `TRUSTED_PROXIES` | unset | Comma-separated proxy IPs/CIDRs; leave empty unless the proxy is trusted |
+
+`INSTANCE_NAME` does not rename an existing instance and does not change the machine's hostname, DNS, or TLS certificate. Use **Admin → General** for the display name.
+
+## Deployment with Docker Compose
 
 ```bash
-VITE_ENV=local
+cp env.example .env
+# Set PUBLIC_ORIGIN to the real HTTPS URL and choose INSTANCE_NAME.
+docker compose build
+docker compose up -d
 ```
 
-`.env.external`
+The container listens on `127.0.0.1:3000` and stores its database in the `dashboard-data` volume. Put a TLS reverse proxy in front; `nginx.conf` is a template. Render only `DASHBOARD_DOMAIN`, `TLS_CERT`, `TLS_KEY`, and `DASHBOARD_PORT` for your host, for example:
 
 ```bash
-VITE_ENV=external
+export DASHBOARD_DOMAIN=stabi.example.com
+export TLS_CERT=/etc/ssl/certs/stabi.crt
+export TLS_KEY=/etc/ssl/private/stabi.key
+export DASHBOARD_PORT=3000
+envsubst '${DASHBOARD_DOMAIN} ${TLS_CERT} ${TLS_KEY} ${DASHBOARD_PORT}' < nginx.conf > /etc/nginx/sites-available/dashboard
 ```
 
-The webhook server also needs runtime secrets and deployment credentials. Provide them through a `systemd` `EnvironmentFile` such as `/etc/webhook-server.env` instead of hardcoding values in commands:
+`PUBLIC_ORIGIN` must exactly match the browser URL (scheme and host). Writes require that origin and `Content-Type: application/json`; this is the CSRF boundary.
 
-- `WEBHOOK_SECRET`
-- `GITHUB_TOKEN`
-- `PORT` (optional, defaults to `9000`)
-- `LAN_INTERFACE` (optional, defaults to the Linux IPv4 default-route interface reported by `ip`)
+### Bootstrapping the first administrator
 
-## Project Structure
+For a new Docker installation, set the password before exposing the instance:
+
+```bash
+docker compose run --rm -T dashboard node src/server/manage.ts password < /path/to/password-file
+```
+
+Or set `ADMIN_PASSWORD_FILE` to a mounted secret file; it is read only when no administrator exists. Public registration is disabled.
+
+### A second server called `stabi`
+
+Use the same image with a different `.env` and a different volume:
+
+```bash
+# stabi/.env
+PUBLIC_ORIGIN=https://stabi.example.com
+INSTANCE_NAME=stabi
+DASHBOARD_PORT=3001
+```
+
+Then open `https://stabi.example.com/admin`, set its password, import or create its content, and rename it under **General**. Changes on `stabi` do not affect `localhost`; the two databases are independent.
+
+## Backups, upgrades, and restore
+
+Create a consistent SQLite backup (never copy a live WAL file by itself):
+
+```bash
+pnpm db:backup /safe/path/dashboard-$(date +%Y%m%d-%H%M).sqlite
+```
+
+In Docker:
+
+```bash
+docker compose exec dashboard node src/server/manage.ts backup /data/backup.sqlite
+docker compose cp dashboard:/data/backup.sqlite ./backup.sqlite
+```
+
+Before an image upgrade, take a backup. The app checks the schema version on startup and refuses an unknown version rather than modifying it. To restore, stop the app, replace the database file with a verified backup, start the app, and confirm the admin login and dashboard. Backups include authentication hashes and private content; protect them.
+
+## API
+
+| Route | Access | Purpose |
+| --- | --- | --- |
+| `GET /api/health` | public | Process and database health |
+| `GET /api/dashboard` | public, filtered | Settings and visible entries |
+| `GET /api/session` | public | Signed-in and configured state |
+| `POST /api/login` | public, origin-checked, throttled | Create a session |
+| `POST /api/logout` | public, origin-checked | Revoke the current session |
+| `GET/PUT /api/admin/config` | admin | Read/replace the revisioned configuration |
+| `GET /api/admin/history` | admin | Recent saved changes |
+| `GET /api/admin/icons` | admin | Bundled icon keys |
+| `GET /api/admin/network` | admin | Runtime LAN/Tailscale/public addresses |
+| `GET /api/admin/export` | admin | Content export |
+| `POST /api/admin/import-preview` | admin | Validate an import without saving |
+| `GET /api/admin/legacy-preview` | admin | Preview this repository's old catalog |
+
+`/network-info` and `/network-info.json` return `404`; address snapshots are no longer published.
+
+## Tests and checks
+
+```bash
+pnpm test      # API integration tests, including privacy and multi-instance cases
+pnpm lint
+pnpm build
+```
+
+The tests cover anonymous field filtering, session expiry/revocation, origin checks, stale revisions, unsafe URLs and icons, legacy migration counts, import/export, SPA deep links, independent instances, restart persistence, and backup restore.
+
+## Project structure
 
 | Path | Purpose |
 | --- | --- |
-| `src/App.tsx` | Main router and landing page |
-| `src/pages/ports.tsx` | Port Mapper page |
-| `src/pages/commands.tsx` | Bash Commands Reference page |
-| `src/data/data.ts` | Resolves local addresses and groups services |
-| `src/data/catalog.json` | Shared catalog of services and projects |
-| `src/util/check.tsx` | Client-side URL reachability checks |
-| `src/server/webhook.tsx` | Express webhook listener |
-| `src/server/build.sh` | Deployment build script |
-| `nginx.conf` | Nginx configuration for serving and proxying |
+| `src/App.tsx` | Landing page and router |
+| `src/pages/admin.tsx` | Admin board |
+| `src/pages/ports.tsx` | Port Mapper |
+| `src/data/catalog.ts` | Shared schemas, types, and empty-instance defaults |
+| `src/data/data.ts` | Runtime API client and dashboard data hooks |
+| `src/server/app.ts` | Express routes, filtering, validation, sessions |
+| `src/server/store.ts` | SQLite schema, transactional saves, password hashes, sessions |
+| `src/server/index.ts` | Production/dev entrypoint |
+| `src/server/manage.ts` | Password and backup CLI |
+| `src/server/app.test.ts` | API integration tests |
+| `src/data/catalog.json` | Legacy catalog used only by the import preview |
+| `Dockerfile`, `compose.yaml` | Portable image and single-instance Compose setup |
+| `nginx.conf` | Reverse-proxy template |
+| `.amp/services.yaml` | Orb services: Vite and the API |
 
-## Dual-Build Setup
+## Security notes
 
-This project intentionally generates two frontend outputs:
+- Passwords use scrypt with a per-installation salt; sessions are random tokens stored as SHA-256 hashes and expire after eight hours.
+- Cookies are `HttpOnly`, `SameSite=Strict`, and `Secure` when `PUBLIC_ORIGIN` is HTTPS. The production cookie uses the `__Host-` prefix.
+- Login is throttled per peer address. Only set `TRUSTED_PROXIES` when the proxy overwrites forwarding headers.
+- Writes are checked against `PUBLIC_ORIGIN` or the browser-facing host supplied by the reverse proxy. Proxies must preserve `Host` or overwrite `X-Forwarded-Host` and `X-Forwarded-Proto`.
+- Private data requires sign-in. Network location is not treated as authentication.
+- The admin board does not run shell commands, install services, or probe arbitrary URLs. Network information is read-only and admin-only.
+- Browser reachability checks are optional and are labelled as reachability from the current browser, not service health. They are disabled by default.
 
-- `dist-local` for requests coming from the home network or directly over Tailscale
-- `dist-external` for public requests
+## Orb setup
 
-At runtime:
-
-1. Nginx classifies the request as local or external.
-2. It maps the request to the correct build directory.
-3. The frontend renders the shared catalog with the addresses included in that build.
-
-Vite omits local URLs and local-only ports from the public bundle. Both builds display Remote Services and Local Services on the home page and Port Mapper.
-
-Both versions of `/ports` show the server's LAN and Tailscale IPv4 addresses plus its public egress IPv4. The public build also publishes these addresses in `network-info.json`. Build on the server so the snapshot reflects its network. The page tries the live endpoint first and displays the build snapshot with its timestamp when the live endpoint is unavailable. The server looks up its public IPv4 through [ipify](https://www.ipify.org/) and caches live lookups for one minute.
-
-Rebuild and deploy both outputs to enable the snapshot on existing installations. To enable live address updates, install the updated Nginx configuration and restart the webhook service.
-
-## Deployment Flow
-
-The deployed setup is intentionally lightweight:
-
-1. A push to GitHub triggers a webhook request to `/webhook`.
-2. Nginx forwards that request to the Express app on port `9000`.
-3. `src/server/webhook.tsx` verifies `X-Hub-Signature-256`.
-4. The webhook server runs `src/server/build.sh`.
-5. The build script fetches the latest changes, installs dependencies, and rebuilds both frontend variants.
-6. Nginx continues serving `dist-local` or `dist-external` based on the incoming client.
-
-Current build script flow:
+`.agents/setup` installs dependencies and creates the data directory. `.agents/resume` ensures the declared Vite and API services are running. In an orb, use:
 
 ```bash
-git fetch ...
-git pull ...
-pnpm install
-pnpm build:local
-pnpm build:external
+amp orb services ensure
 ```
 
-## Nginx
-
-The repository includes an Nginx configuration that:
-
-- redirects HTTP to HTTPS
-- uses a Cloudflare origin certificate
-- trusts `CF-Connecting-IP` for request origin detection
-- proxies `/webhook` to the local Express listener
-- switches the site root between `dist-local` and `dist-external`
-
-Typical deployment steps:
-
-```bash
-sudo cp nginx.conf /etc/nginx/sites-available/default
-sudo nginx -t
-sudo systemctl reload nginx
-```
-
-## Webhook Service
-
-Example `systemd` unit name:
-
-`/etc/systemd/system/server-webhook.service`
-
-Example service definition:
-
-```ini
-[Unit]
-Description=GitHub Server Webhook Listener
-After=network.target
-
-[Service]
-Type=simple
-User=giraycoskun
-WorkingDirectory=/home/giraycoskun/Code/server.giraycoskun.dev/
-ExecStart=/home/giraycoskun/.nvm/versions/node/v24.11.1/bin/pnpm start
-Restart=always
-Environment="PATH=/home/giraycoskun/.nvm/versions/node/v24.11.1/bin:/usr/local/bin:/usr/bin:/bin"
-EnvironmentFile=/etc/webhook-server.env
-StandardOutput=append:/var/log/server-webhook.log
-StandardError=inherit
-
-[Install]
-WantedBy=multi-user.target
-```
-
-Useful commands:
-
-```bash
-sudo systemctl daemon-reload
-sudo systemctl enable server-webhook
-sudo systemctl restart server-webhook
-sudo systemctl status server-webhook
-journalctl -u server-webhook.service -n 50 -f
-```
-
-## Screenshots
-
-Local build:
-
-![server-local](https://images.giraycoskun.dev/ss-server-local.png)
-
-External build:
-
-![server-external](https://images.giraycoskun.dev/ss-server-external.png)
+The portal is declared for the Vite service. The API stays on loopback and is reached through Vite's `/api` proxy.

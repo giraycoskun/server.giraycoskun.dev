@@ -1,0 +1,11 @@
+.git
+.amp
+.agents
+.husky
+node_modules
+dist*
+data
+legacy
+.env*
+*.sqlite*
+*.log

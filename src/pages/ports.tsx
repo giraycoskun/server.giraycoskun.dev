@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Search, Network, ArrowRight, Home } from "lucide-react";
-import { getAppData } from "../data/data.ts";
+import { getAppData, useDashboard } from "../data/data.ts";
 import type { CatalogEntry } from "../data/data.ts";
 import { addressKeys, addressLabels, useNetworkAddresses } from "../data/network-addresses.ts";
 import type { NetworkAddressesResult } from "../data/network-addresses.ts";
@@ -14,7 +14,7 @@ const categoryColors: Record<string, string> = {
 };
 
 function NetworkAddresses({ addresses }: { addresses?: NetworkAddressesResult | null }) {
-  const observedAt = addresses?.snapshot ? addresses.info.observedAt : undefined;
+  const observedAt = addresses?.info.observedAt;
 
   return (
     <section aria-label="Server IP addresses" aria-live="polite" className="mb-8">
@@ -35,7 +35,7 @@ function NetworkAddresses({ addresses }: { addresses?: NetworkAddressesResult | 
       </dl>
       {observedAt && (
         <p className="mt-2 text-sm text-slate-400">
-          Server snapshot from{" "}
+          Server addresses observed{" "}
           <time dateTime={observedAt}>{new Date(observedAt).toLocaleString()}</time>
         </p>
       )}
@@ -75,13 +75,14 @@ function PortMapping({ entry }: { entry: CatalogEntry }) {
 
 function PortMappingPage() {
   const [searchTerm, setSearchTerm] = useState("");
-  const addresses = useNetworkAddresses();
-  const network = addresses?.info;
-  const { remoteServices, localServices, projects } = useMemo(() => getAppData(network), [network]);
+  const { data, error, reload } = useDashboard();
+  const showNetwork = Boolean(data?.authenticated && data.config.settings.showNetwork);
+  const addresses = useNetworkAddresses(showNetwork);
+  const { remoteServices, localServices, projects } = useMemo(() => getAppData(data?.config), [data]);
   const groups = [
     { title: "Remote Services", entries: remoteServices },
     { title: "Local Services", entries: localServices },
-    { title: "Projects", entries: projects.filter((project) => project.port !== undefined) },
+    { title: "Projects", entries: projects },
   ];
   const search = searchTerm.trim().toLowerCase();
   const matchingGroups = groups.map(({ title, entries }) => ({
@@ -93,6 +94,8 @@ function PortMappingPage() {
   }));
   const totalEntries = groups.reduce((total, group) => total + group.entries.length, 0);
   const matchingEntries = matchingGroups.reduce((total, group) => total + group.entries.length, 0);
+
+  if (!data) return <main className="min-h-screen bg-slate-900 p-12 text-white" aria-live="polite">{error || "Loading port mappings…"}{error && <button onClick={() => void reload()} className="ml-4">Retry</button>}</main>;
 
   return (
     <div className="min-h-screen bg-linear-to-br from-slate-900 via-slate-800 to-slate-900 p-6">
@@ -122,7 +125,7 @@ function PortMappingPage() {
           </div>
         </div>
 
-        <NetworkAddresses addresses={addresses} />
+        {showNetwork && <NetworkAddresses addresses={addresses} />}
 
         {/* Search Bar */}
         <div className="mb-8">

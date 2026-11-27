@@ -9,12 +9,12 @@ export const addressLabels = {
 type AddressKey = keyof typeof addressLabels;
 export const addressKeys = Object.keys(addressLabels) as AddressKey[];
 export type NetworkInfo = Record<AddressKey, string | null> & { observedAt?: string };
-export type NetworkAddressesResult = { info: NetworkInfo; snapshot: boolean };
+export type NetworkAddressesResult = { info: NetworkInfo };
 
 async function loadNetworkAddresses(
   signal: AbortSignal,
 ): Promise<NetworkAddressesResult | null> {
-  for (const path of ["/network-info", "/network-info.json"]) {
+  for (const path of ["/api/admin/network"]) {
     if (signal.aborted) return null;
     try {
       const response = await fetch(path, { cache: "no-store", signal });
@@ -25,10 +25,10 @@ async function loadNetworkAddresses(
         addressKeys.every((key) => info[key] === null || typeof info[key] === "string") &&
         addressKeys.some((key) => info[key])
       ) {
-        return { info, snapshot: path.endsWith(".json") };
+        return { info };
       }
     } catch {
-      // The deployed reverse proxy may only serve the static build.
+      // Network information is optional and requires an administrator session.
     }
   }
   return null;

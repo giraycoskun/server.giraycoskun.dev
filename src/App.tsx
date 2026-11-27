@@ -1,7 +1,6 @@
-import { Github, Linkedin, FileText, ExternalLink } from "lucide-react";
-import { getAppData, isExternalBuild, needsLocalAddress } from "./data/data.ts";
+import { Github, Linkedin, FileText, ExternalLink, LogIn, Settings } from "lucide-react";
+import { getAppData, useDashboard } from "./data/data.ts";
 import type { CatalogEntry } from "./data/data.ts";
-import { useNetworkAddresses } from "./data/network-addresses.ts";
 import { AccessLinks, CatalogIcon } from "./components/access-links.tsx";
 import { useState, useEffect, useMemo } from "react";
 import {
@@ -19,6 +18,7 @@ import {
 import BashCommandsPage from "./pages/commands.tsx";
 import PortMappingPage from "./pages/ports.tsx";
 import NotFound from "./pages/404.tsx";
+import AdminPage from "./pages/admin.tsx";
 
 function DashboardSection({
   title,
@@ -57,7 +57,7 @@ function DashboardSection({
                 <h3 className="flex-1 text-xl font-semibold leading-tight text-white">
                   {entry.title}
                 </h3>
-                {entry.sourceUrl && (!urlStatuses || !isExternalBuild) && (
+                {entry.sourceUrl && (
                   <a
                     href={entry.sourceUrl}
                     target="_blank"
@@ -92,10 +92,11 @@ function HomeServerLanding() {
     new Map(),
   );
 
-  const network = useNetworkAddresses(needsLocalAddress())?.info;
-  const { projects, remoteServices, localServices } = useMemo(() => getAppData(network), [network]);
+  const { data, error, reload } = useDashboard();
+  const { projects, remoteServices, localServices } = useMemo(() => getAppData(data?.config), [data]);
 
   useEffect(() => {
+    if (!data?.config.settings.checkReachability) return;
     const urls = [...remoteServices, ...localServices].flatMap((service) => {
       const url = service.localUrl ?? service.externalUrl;
       return url ? [url] : [];
@@ -105,60 +106,52 @@ function HomeServerLanding() {
       if (active) setUrlStatuses(statuses);
     });
     return () => { active = false; };
-  }, [remoteServices, localServices]);
+  }, [remoteServices, localServices, data]);
 
-  const socialLinks = [
-    {
-      name: "GitHub",
-      url: "https://github.com/giraycoskun",
-      icon: Github,
-    },
-    {
-      name: "LinkedIn",
-      url: "https://linkedin.com/in/giraycoskun",
-      icon: Linkedin,
-    },
-    {
-      name: "CV / Resume",
-      url: "/cv-18-11-2025.pdf",
-      icon: FileText,
-    },
-    {
-      name: "Personal Website",
-      url: "https://giraycoskun.com",
-      icon: ExternalLink,
-    },
-  ];
+  if (!data) return <main className="min-h-screen bg-slate-900 p-12 text-white" aria-live="polite">{error || "Loading dashboard…"}{error && <button onClick={() => void reload()} className="ml-4">Retry</button>}</main>;
+  const { settings, links: socialLinks } = data.config;
+  const socialIcons = { github: Github, linkedin: Linkedin, file: FileText, link: ExternalLink };
 
   return (
     <div className="min-h-screen w-screen bg-linear-to-br from-indigo-700 via-purple-700 to-purple-900 overflow-x-hidden">
+      <Link
+        to="/admin"
+        aria-label={data.authenticated ? "Admin board" : "Admin sign in"}
+        title={data.authenticated ? "Admin board" : "Admin sign in"}
+        className="fixed top-4 right-4 z-50 flex h-10 w-10 items-center justify-center rounded-full bg-white/10 border border-white/10 text-white/70 backdrop-blur-sm transition hover:bg-white/25 hover:text-white focus:outline-none focus:ring-2 focus:ring-white/30"
+      >
+        {data.authenticated ? <Settings size={18} /> : <LogIn size={18} />}
+      </Link>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20">
         {/* Header */}
         <div className="text-center mb-10 animate-fade-in-down">
           <h1 className="text-5xl md:text-6xl font-extrabold text-white mb-3 leading-tight tracking-tight drop-shadow-lg flex items-center justify-center gap-4">
             <img
-              src="/server.svg"
+              src={`/${settings.logo}`}
               alt="server icon"
               className="h-10 w-10 md:h-12 md:w-12 inline-block"
             />
-            <span>localhost</span>
+            <span className="break-words min-w-0">{settings.name}</span>
           </h1>
-          <p className="text-xl md:text-2xl font-bold max-w-2xl mx-auto mt-0 text-right">
-            by giraycoskun
-          </p>
-          <p className="text-lg md:text-xl text-white/95 max-w-2xl mx-auto mt-10">
-            My localhost server hosting various services for friends and family,
-            as well as personal projects for development and testing purposes.
-          </p>
+          {settings.owner && (
+            <p className="text-xl md:text-2xl font-bold max-w-2xl mx-auto mt-0 text-right text-white/90">
+              by {settings.owner}
+            </p>
+          )}
+          {settings.description && (
+            <p className="text-lg md:text-xl text-white/95 max-w-2xl mx-auto mt-10">
+              {settings.description}
+            </p>
+          )}
         </div>
 
         {/* Social Links */}
         <div className="flex flex-col md:flex-row gap-5 justify-center mb-10 animate-fade-in">
           {socialLinks.map((link) => {
-            const Icon = link.icon;
+            const Icon = socialIcons[link.icon];
             return (
               <a
-                key={link.name}
+                key={`${link.name}-${link.url}`}
                 href={link.url}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -173,7 +166,7 @@ function HomeServerLanding() {
           })}
         </div>
 
-        <div className="flex justify-center m-10 gap-6 animate-fade-in">
+        <div className="flex flex-wrap justify-center my-10 gap-6 animate-fade-in">
           <Link
             to="/ports"
             className="bg-white/12 backdrop-blur-sm border border-white/10 px-6 py-3 rounded-full text-white font-semibold text-base flex items-center justify-center gap-3 transition transform duration-200 hover:bg-white/25 hover:-translate-y-1 shadow-sm focus:outline-none focus:ring-2 focus:ring-white/30"
@@ -188,9 +181,10 @@ function HomeServerLanding() {
           </Link>
         </div>
 
-        <DashboardSection title="Projects" entries={projects} />
-        <DashboardSection title="Remote Services" entries={remoteServices} urlStatuses={urlStatuses} />
-        <DashboardSection title="Local Services" entries={localServices} urlStatuses={urlStatuses} />
+        {projects.length + remoteServices.length + localServices.length === 0 && <p className="text-center text-white/80 py-12">No services or projects published yet.</p>}
+        {projects.length > 0 && <DashboardSection title="Projects" entries={projects} />}
+        {remoteServices.length > 0 && <DashboardSection title="Remote Services" entries={remoteServices} urlStatuses={settings.checkReachability ? urlStatuses : undefined} />}
+        {localServices.length > 0 && <DashboardSection title="Local Services" entries={localServices} urlStatuses={settings.checkReachability ? urlStatuses : undefined} />}
       </div>
 
       <style>{`
@@ -232,6 +226,8 @@ export default function App() {
         <Route path="/" element={<HomeServerLanding />} />
         <Route path="/commands" element={<BashCommandsPage />} />
         <Route path="/ports" element={<PortMappingPage />} />
+        <Route path="/admin" element={<AdminPage />} />
+        <Route path="/admin/login" element={<AdminPage />} />
         {/* ❌ 404 CATCH-ALL ROUTE */}
         {/* This must be one of the last routes defined */}
         <Route path="*" element={<NotFound />} />
