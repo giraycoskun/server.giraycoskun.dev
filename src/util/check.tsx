@@ -49,7 +49,7 @@ export function getStatusLabel(isRunning: boolean | undefined): string {
   if (isRunning === undefined) {
     return 'Waiting';
   }
-  return isRunning ? 'Reachable from this browser' : 'Unreachable from this browser';
+  return isRunning ? 'Reachable' : 'Unreachable';
 }
 
 /**
