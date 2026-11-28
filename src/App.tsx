@@ -67,10 +67,12 @@ function DashboardSection({
                     href={entry.sourceUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    aria-label={`${entry.title} project website`}
+                    aria-label={/github\.com/i.test(entry.sourceUrl) ? `${entry.title} on GitHub` : `${entry.title} source`}
                     className="shrink-0 text-white/70 hover:text-white"
                   >
-                    <ExternalLink className="h-4 w-4" />
+                    {/github\.com/i.test(entry.sourceUrl)
+                      ? <Github className="h-4 w-4" />
+                      : <ExternalLink className="h-4 w-4" />}
                   </a>
                 )}
               </div>
