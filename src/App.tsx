@@ -89,10 +89,10 @@ function DashboardSection({
                 )}
               </div>
               <p className="mb-4 text-sm leading-relaxed text-white/90">{entry.description}</p>
-              <div className="mt-auto">
+              <div className="mt-auto flex flex-wrap items-end gap-2">
                 <AccessLinks kind={kind} localUrl={entry.localUrl} externalUrl={entry.externalUrl} />
                 {showStatus && (
-                  <span className={`mt-3 inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs text-white ${colors.bg} ${colors.border}`}>
+                  <span className={`ml-auto inline-flex shrink-0 items-center gap-2 rounded-full border px-2.5 py-1 text-xs text-white ${colors.bg} ${colors.border}`}>
                     <span className={`h-2 w-2 rounded-full ${colors.dot}`} />
                     {getStatusLabel(status)}
                   </span>
