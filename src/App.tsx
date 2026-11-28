@@ -57,7 +57,7 @@ function DashboardSection({
               <div className="mb-3 flex items-center gap-3">
                 <CatalogIcon
                   icon={entry.icon}
-                  fallback={urlStatuses ? "/service-icon.svg" : "/default-project.svg"}
+                  fallback={kind === "project" ? "/default-project.svg" : "/service-icon.svg"}
                 />
                 <h3 className="flex-1 text-xl font-semibold leading-tight text-white">
                   {entry.title}
@@ -129,8 +129,8 @@ function HomeServerLanding() {
 
   useEffect(() => {
     if (!data?.config.settings.checkReachability) return;
-    const urls = [...remoteServices, ...localServices].flatMap((service) => {
-      const url = service.localUrl ?? service.externalUrl;
+    const urls = [...projects, ...remoteServices, ...localServices].flatMap((entry) => {
+      const url = entry.localUrl ?? entry.externalUrl;
       return url ? [url] : [];
     });
     let active = true;
@@ -138,7 +138,7 @@ function HomeServerLanding() {
       if (active) setUrlStatuses(statuses);
     });
     return () => { active = false; };
-  }, [remoteServices, localServices, data]);
+  }, [projects, remoteServices, localServices, data]);
 
   if (!data) return <main className="min-h-screen bg-slate-900 p-12 text-white" aria-live="polite">{error || "Loading dashboard…"}{error && <button onClick={() => void reload()} className="ml-4">Retry</button>}</main>;
   const { settings, links: socialLinks } = data.config;
@@ -214,7 +214,7 @@ function HomeServerLanding() {
         </div>
 
         {projects.length + remoteServices.length + localServices.length === 0 && <p className="text-center text-white/80 py-12">No services or projects published yet.</p>}
-        {projects.length > 0 && <DashboardSection title="Projects" kind="project" entries={projects} />}
+        {projects.length > 0 && <DashboardSection title="Projects" kind="project" entries={projects} urlStatuses={settings.checkReachability ? urlStatuses : undefined} />}
         {services.length > 0 && (
           <div className="flex flex-wrap justify-center gap-2 my-8 animate-fade-in">
             {serviceTabs.map((tab) => (
