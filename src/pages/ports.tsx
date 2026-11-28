@@ -67,7 +67,7 @@ function PortMapping({ entry }: { entry: CatalogEntry }) {
           <span className="rounded-full bg-black/25 px-2 py-1 text-xs text-white">{category}</span>
         </div>
         <p className="mb-2 text-sm text-white/90">{entry.description}</p>
-        <AccessLinks localUrl={entry.localUrl} externalUrl={entry.externalUrl} />
+        <AccessLinks kind="service" localUrl={entry.localUrl} externalUrl={entry.externalUrl} />
       </div>
     </article>
   );

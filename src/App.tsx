@@ -24,10 +24,12 @@ const AdminPage = lazy(() => import("./pages/admin.tsx"));
 
 function DashboardSection({
   title,
+  kind,
   entries,
   urlStatuses,
 }: {
   title: string;
+  kind: "project" | "service";
   entries: CatalogEntry[];
   urlStatuses?: Map<string, boolean>;
 }) {
@@ -73,7 +75,7 @@ function DashboardSection({
               </div>
               <p className="mb-4 text-sm leading-relaxed text-white/90">{entry.description}</p>
               <div className="mt-auto">
-                <AccessLinks localUrl={entry.localUrl} externalUrl={entry.externalUrl} />
+                <AccessLinks kind={kind} localUrl={entry.localUrl} externalUrl={entry.externalUrl} />
                 {showStatus && (
                   <span className={`mt-3 inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs text-white ${colors.bg} ${colors.border}`}>
                     <span className={`h-2 w-2 rounded-full ${colors.dot}`} />
@@ -184,9 +186,9 @@ function HomeServerLanding() {
         </div>
 
         {projects.length + remoteServices.length + localServices.length === 0 && <p className="text-center text-white/80 py-12">No services or projects published yet.</p>}
-        {projects.length > 0 && <DashboardSection title="Projects" entries={projects} />}
-        {remoteServices.length > 0 && <DashboardSection title="Remote Services" entries={remoteServices} urlStatuses={settings.checkReachability ? urlStatuses : undefined} />}
-        {localServices.length > 0 && <DashboardSection title="Local Services" entries={localServices} urlStatuses={settings.checkReachability ? urlStatuses : undefined} />}
+        {projects.length > 0 && <DashboardSection title="Projects" kind="project" entries={projects} />}
+        {remoteServices.length > 0 && <DashboardSection title="Remote Services" kind="service" entries={remoteServices} urlStatuses={settings.checkReachability ? urlStatuses : undefined} />}
+        {localServices.length > 0 && <DashboardSection title="Local Services" kind="service" entries={localServices} urlStatuses={settings.checkReachability ? urlStatuses : undefined} />}
       </div>
 
       <style>{`

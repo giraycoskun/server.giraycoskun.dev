@@ -1,10 +1,10 @@
 import { ExternalLink, House } from "lucide-react";
 import type { CatalogEntry } from "../data/data.ts";
 
-export function AccessLinks({ localUrl, externalUrl }: Pick<CatalogEntry, "localUrl" | "externalUrl">) {
+export function AccessLinks({ kind, localUrl, externalUrl }: { kind: "project" | "service" } & Pick<CatalogEntry, "localUrl" | "externalUrl">) {
   const links = [
-    { label: "Local", url: localUrl },
-    { label: "External", url: externalUrl },
+    { label: kind === "project" ? "Go to project" : "Go to service", url: externalUrl, icon: ExternalLink },
+    { label: "Open locally", url: localUrl, icon: House },
   ].filter(({ url }) => url);
 
   // Cards without any published link show nothing rather than filler text.
@@ -12,13 +12,13 @@ export function AccessLinks({ localUrl, externalUrl }: Pick<CatalogEntry, "local
 
   return (
     <div className="flex flex-wrap gap-2">
-      {links.map(({ label, url }) => (
+      {links.map(({ label, url, icon: Icon }) => (
         <a
           key={label}
           href={url}
           className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/12 px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/25"
         >
-          {label === "External" ? <ExternalLink size={14} /> : <House size={14} />}
+          <Icon size={14} />
           {label}
         </a>
       ))}
