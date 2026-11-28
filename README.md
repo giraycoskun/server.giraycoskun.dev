@@ -90,7 +90,7 @@ Private data, local URLs, internal ports, categories, the private hostname, and 
 | `DATABASE_PATH` | `data/dashboard.sqlite` | SQLite file; Docker uses `/data/dashboard.sqlite` |
 | `INSTANCE_NAME` | `Server` | Name used only when creating a new database |
 | `ADMIN_PASSWORD_FILE` | unset | Optional file read once to bootstrap the first password |
-| `TRUSTED_PROXIES` | unset | Comma-separated proxy IPs/CIDRs; leave empty unless the proxy is trusted |
+| `TRUSTED_PROXIES` | unset | Comma-separated proxy IPs/CIDRs; leave empty unless the proxy is trusted. Behind a proxy this is also how the app sees real client networks |
 
 `INSTANCE_NAME` does not rename an existing instance and does not change the machine's hostname, DNS, or TLS certificate. Use **Admin → General** for the display name.
 
@@ -209,7 +209,8 @@ The tests cover anonymous field filtering, session expiry/revocation, origin che
 - Cookies are `HttpOnly`, `SameSite=Strict`, and `Secure` when `PUBLIC_ORIGIN` is HTTPS. The production cookie uses the `__Host-` prefix.
 - Login is throttled per peer address. Only set `TRUSTED_PROXIES` when the proxy overwrites forwarding headers.
 - Writes are checked against `PUBLIC_ORIGIN` or the browser-facing host supplied by the reverse proxy. Proxies must preserve `Host` or overwrite `X-Forwarded-Host` and `X-Forwarded-Proto`.
-- Private data requires sign-in. Network location is not treated as authentication.
+- Private data requires sign-in. Network location is not treated as authentication for private entries.
+- Services that only have a local address are served to LAN and Tailscale viewers (loopback, RFC 1918, link-local, and the Tailscale `100.64/10` + unique-local ranges) and hidden from the public internet; public entries also expose their local URL to those viewers so "Open locally" works. The client network is the socket address, or the `X-Forwarded-For` chain when `TRUSTED_PROXIES` is set — a spoofable header must never be trusted from an untrusted proxy.
 - The admin board does not run shell commands, install services, or probe arbitrary URLs. Network information is read-only and admin-only.
 - Browser reachability checks are optional and are labelled as reachability from the current browser, not service health. They are disabled by default.
 

@@ -7,6 +7,7 @@ import { configSchema, exportSchema } from "../data/catalog.ts";
 import type { DashboardConfig, CatalogEntry } from "../data/catalog.ts";
 import { Store } from "./store.ts";
 import { getNetworkInfo } from "./network-info.ts";
+import { isLocalNetwork } from "./client-network.ts";
 
 export function createApp(
   store: Store,
@@ -160,14 +161,24 @@ export function createApp(
   app.get("/api/dashboard", (req, res) => {
     const record = store.read();
     const admin = authenticated(req);
+    // Services that only have a local address exist for LAN/Tailscale
+    // viewers and signed-in admins; the public internet sees nothing of them.
+    const localOnly = (entry: CatalogEntry) => Boolean(entry.localUrl) && !entry.externalUrl;
+    const viewerOnLocalNetwork = isLocalNetwork(req.ip);
     const filter = (entries: CatalogEntry[]) =>
       entries
         .filter(
-          (entry) => entry.enabled && (admin || entry.visibility !== "private"),
+          (entry) =>
+            entry.enabled &&
+            (admin ||
+              (entry.visibility !== "private" &&
+                !(localOnly(entry) && !viewerOnLocalNetwork))),
         )
         .map((entry) => {
           if (admin) return entry;
           // Public fields are explicitly allowlisted, including summaries with no URLs.
+          // LAN/Tailscale viewers additionally get the local address of public
+          // entries, so their "Open locally" button has somewhere to go.
           return {
             id: entry.id,
             title: entry.title,
@@ -176,7 +187,13 @@ export function createApp(
             visibility: entry.visibility,
             enabled: true,
             ...(entry.visibility === "public"
-              ? { externalUrl: entry.externalUrl, sourceUrl: entry.sourceUrl }
+              ? {
+                  externalUrl: entry.externalUrl,
+                  sourceUrl: entry.sourceUrl,
+                  ...(viewerOnLocalNetwork && entry.localUrl
+                    ? { localUrl: entry.localUrl }
+                    : {}),
+                }
               : {}),
           };
         });

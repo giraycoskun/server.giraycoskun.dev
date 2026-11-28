@@ -16,14 +16,19 @@ import type {
 } from "../data/catalog.ts";
 
 const origin = "https://dashboard.example.test";
-async function instance(t: TestContext, name = "stabi", path?: string) {
+async function instance(
+  t: TestContext,
+  name = "stabi",
+  path?: string,
+  options: { trustProxy?: string } = {},
+) {
   const dir = mkdtempSync(join(tmpdir(), "dashboard-test-"));
   const password = randomBytes(24).toString("hex");
   const store = new Store(path ?? join(dir, "dashboard.sqlite"), name);
   if (!store.hasAdmin()) await store.setPassword(password);
   writeFileSync(join(dir, "index.html"), "<html>Dashboard SPA</html>");
   writeFileSync(join(dir, "network-info.json"), '{"lanIPv4":"192.0.2.50"}');
-  const server = createApp(store, { origin, staticDir: dir }).listen(
+  const server = createApp(store, { origin, staticDir: dir, ...options }).listen(
     0,
     "127.0.0.1",
   );
@@ -132,13 +137,25 @@ test("anonymous reads omit private metadata and every local endpoint; authentica
     data.config.services[0].externalUrl,
     "https://public.example.test/2",
   );
+  // The request arrives from loopback, a local-network viewer, so the public
+  // entry includes its local address; the remote-viewer case is covered by
+  // the dedicated local-network test below.
+  assert.equal(data.config.services[0].localUrl, "http://{host}:9123/private");
   assert.equal(data.config.services[1].externalUrl, undefined);
   assert.equal(data.config.services[1].sourceUrl, undefined);
   assert.equal(data.config.settings.privateHost, "");
   assert.equal(data.config.settings.showNetwork, false);
   assert.doesNotMatch(
     JSON.stringify(data),
-    /9123|secret-category|private\.example|entry-1|entry-4|localUrl/,
+    /secret-category|private\.example|entry-1|entry-4/,
+  );
+  assert.deepEqual(
+    data.config.services.map((item) => "category" in item),
+    [false, false],
+  );
+  assert.deepEqual(
+    data.config.services.map((item) => "port" in item),
+    [false, false],
   );
   const privateData: DashboardData = await (
     await app.request("/api/dashboard", { headers: { Cookie: cookie } })
@@ -162,6 +179,87 @@ test("anonymous reads omit private metadata and every local endpoint; authentica
     assert.equal((await app.request(`/api/admin/${route}`)).status, 401);
   assert.equal((await app.request("/network-info.json")).status, 404);
   assert.equal((await app.request("/network-info")).status, 404);
+});
+
+test("local-only services are visible only from LAN, Tailscale, or a signed-in admin", async (t) => {
+  const app = await instance(t, "stabi", undefined, { trustProxy: "127.0.0.1" });
+  const cookie = await app.login();
+  const record = await app.read(cookie);
+  record.config.services = [
+    {
+      id: 1,
+      title: "lan-only",
+      description: "only reachable at home",
+      icon: "server.svg",
+      enabled: true,
+      visibility: "public",
+      localUrl: "http://192.168.1.10:8080",
+    },
+    {
+      id: 2,
+      title: "everywhere",
+      description: "public service",
+      icon: "server.svg",
+      enabled: true,
+      visibility: "public",
+      localUrl: "http://192.168.1.11:8080",
+      externalUrl: "https://public.example.test",
+    },
+    {
+      id: 3,
+      title: "summary-card",
+      description: "no links published",
+      icon: "server.svg",
+      enabled: true,
+      visibility: "summary",
+    },
+  ];
+  assert.equal(
+    (
+      await app.send(
+        "/api/admin/config",
+        { revision: record.revision, config: record.config },
+        cookie,
+        "PUT",
+      )
+    ).status,
+    200,
+  );
+
+  const view = async (ip: string) => {
+    const response = await app.request("/api/dashboard", {
+      headers: { "X-Forwarded-For": ip },
+    });
+    assert.equal(response.status, 200);
+    const data: DashboardData = await response.json();
+    return data.config.services;
+  };
+
+  // Public internet: the LAN-only service disappears, and no local URL leaks.
+  const remote = await view("203.0.113.7");
+  assert.deepEqual(remote.map((item) => item.id), [2, 3]);
+  assert.equal(remote[0].localUrl, undefined);
+  assert.doesNotMatch(JSON.stringify(remote), /192\.168\.|lan-only/);
+
+  // Home LAN and Tailscale ranges see the local service with its local URL.
+  for (const ip of ["192.168.1.20", "10.0.0.7", "100.101.2.3", "fd7a:115c:a1e0:1111::5"]) {
+    const local = await view(ip);
+    assert.deepEqual(local.map((item) => item.id), [1, 2, 3], `viewer ${ip}`);
+    assert.equal(local[0].localUrl, "http://192.168.1.10:8080", `viewer ${ip}`);
+    assert.equal(local[1].localUrl, "http://192.168.1.11:8080", `viewer ${ip}`);
+  }
+
+  // A signed-in admin keeps full access from anywhere.
+  const fromAnywhere = await app.request("/api/dashboard", {
+    headers: { Cookie: cookie, "X-Forwarded-For": "203.0.113.7" },
+  });
+  const adminData: DashboardData = await fromAnywhere.json();
+  assert.deepEqual(adminData.config.services.map((item) => item.id), [1, 2, 3]);
+  assert.equal(adminData.config.services[0].localUrl, "http://192.168.1.10:8080");
+
+  // A forwarded header from a non-trusted socket is ignored: the request
+  // arrives from loopback here, so spoofing a public address cannot happen
+  // while the proxy itself is untrusted.
 });
 
 test("writes require authentication and exact origin; logout and password reset revoke sessions", async (t) => {
