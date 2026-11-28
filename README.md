@@ -16,8 +16,8 @@ The dashboard is no longer tied to a build-time catalog or to `localhost`:
 
 ```text
 Browser
-  └── HTTPS reverse proxy
-        └── Node/Express (one per installation)
+  └── proxy container (Nginx, TLS on host :80/:443, renders nginx.conf)
+        └── dashboard container (Node/Express, one per installation)
               ├── serves dist/ (React SPA)
               ├── /api/dashboard (filtered public/private content)
               ├── /api/admin/* (authenticated, validated edits)
@@ -96,22 +96,30 @@ Private data, local URLs, internal ports, categories, the private hostname, and 
 
 ## Deployment with Docker Compose
 
+The whole stack runs as containers: the dashboard serves the app and API, and a bundled Nginx container terminates TLS in front of it. Nothing is installed on the host system itself.
+
 ```bash
 cp env.example .env
-# Set PUBLIC_ORIGIN to the real HTTPS URL and choose INSTANCE_NAME.
-docker compose build
-docker compose up -d
+# Set PUBLIC_ORIGIN and DASHBOARD_DOMAIN to the real HTTPS URL.
+mkdir -p certs
+# Put fullchain.pem and privkey.pem into ./certs (or set TLS_MOUNT/TLS_CERT/TLS_KEY).
+docker compose up -d --build
 ```
 
-The container listens on `127.0.0.1:3000` and stores its database in the `dashboard-data` volume. Put a TLS reverse proxy in front; `nginx.conf` is a template. Render only `DASHBOARD_DOMAIN`, `TLS_CERT`, `TLS_KEY`, and `DASHBOARD_PORT` for your host, for example:
+`dashboard` runs on the pinned, app-internal `appnet` network and has no published host port; only the `proxy` container is reachable on the host's 80/443. The database lives in the `dashboard-data` volume. The proxy renders `nginx.conf` (an envsubst template) at startup with `DASHBOARD_DOMAIN`, `TLS_CERT`, and `TLS_KEY` from the environment.
+
+### TLS certificates
+
+Mount an existing pair into `./certs`, or obtain one with the optional certbot profile — it shares the webroot and certificate directory with the proxy:
 
 ```bash
-export DASHBOARD_DOMAIN=stabi.example.com
-export TLS_CERT=/etc/ssl/certs/stabi.crt
-export TLS_KEY=/etc/ssl/private/stabi.key
-export DASHBOARD_PORT=3000
-envsubst '${DASHBOARD_DOMAIN} ${TLS_CERT} ${TLS_KEY} ${DASHBOARD_PORT}' < nginx.conf > /etc/nginx/sites-available/dashboard
+docker compose --profile certbot run --rm certbot \
+  certonly --webroot -w /var/www/certbot \
+  -d stabi.example.com --email you@example.com --agree-tos
+docker compose exec proxy nginx -s reload
 ```
+
+Certbot writes into the `TLS_MOUNT` directory (`./certs` by default), so `fullchain.pem`/`privkey.pem` appear where the proxy already mounts them.
 
 `PUBLIC_ORIGIN` must exactly match the browser URL (scheme and host). Writes require that origin and `Content-Type: application/json`; this is the CSRF boundary.
 
@@ -127,13 +135,13 @@ Or set `ADMIN_PASSWORD_FILE` to a mounted secret file; it is read only when no a
 
 ### A second server called `stabi`
 
-Use the same image with a different `.env` and a different volume:
+Each server runs its own copy of this stack with its own `.env`, certificate, and database volume — the images are identical, the content is not:
 
 ```bash
 # stabi/.env
 PUBLIC_ORIGIN=https://stabi.example.com
+DASHBOARD_DOMAIN=stabi.example.com
 INSTANCE_NAME=stabi
-DASHBOARD_PORT=3001
 ```
 
 Then open `https://stabi.example.com/admin`, set its password, import or create its content, and rename it under **General**. Changes on `stabi` do not affect `localhost`; the two databases are independent.
