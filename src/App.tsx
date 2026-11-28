@@ -2,7 +2,7 @@ import { Github, Linkedin, FileText, ExternalLink, LogIn, Settings } from "lucid
 import { getAppData, useDashboard } from "./data/data.ts";
 import type { CatalogEntry } from "./data/data.ts";
 import { AccessLinks, CatalogIcon } from "./components/access-links.tsx";
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, lazy, Suspense } from "react";
 import {
   checkMultipleUrls,
   getStatusLabel,
@@ -15,10 +15,12 @@ import {
   Link,
   useLocation,
 } from "react-router-dom";
-import BashCommandsPage from "./pages/commands.tsx";
-import PortMappingPage from "./pages/ports.tsx";
-import NotFound from "./pages/404.tsx";
-import AdminPage from "./pages/admin.tsx";
+// Only the home page is part of the initial module graph; other routes load
+// on demand so they stay out of the first visit's module waterfall.
+const BashCommandsPage = lazy(() => import("./pages/commands.tsx"));
+const PortMappingPage = lazy(() => import("./pages/ports.tsx"));
+const NotFound = lazy(() => import("./pages/404.tsx"));
+const AdminPage = lazy(() => import("./pages/admin.tsx"));
 
 function DashboardSection({
   title,
@@ -222,16 +224,18 @@ export default function App() {
   return (
     <Router>
       <ScrollToTop />
-      <Routes>
-        <Route path="/" element={<HomeServerLanding />} />
-        <Route path="/commands" element={<BashCommandsPage />} />
-        <Route path="/ports" element={<PortMappingPage />} />
-        <Route path="/admin" element={<AdminPage />} />
-        <Route path="/admin/login" element={<AdminPage />} />
-        {/* ❌ 404 CATCH-ALL ROUTE */}
-        {/* This must be one of the last routes defined */}
-        <Route path="*" element={<NotFound />} />
-      </Routes>
+      <Suspense fallback={null}>
+        <Routes>
+          <Route path="/" element={<HomeServerLanding />} />
+          <Route path="/commands" element={<BashCommandsPage />} />
+          <Route path="/ports" element={<PortMappingPage />} />
+          <Route path="/admin" element={<AdminPage />} />
+          <Route path="/admin/login" element={<AdminPage />} />
+          {/* ❌ 404 CATCH-ALL ROUTE */}
+          {/* This must be one of the last routes defined */}
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+      </Suspense>
     </Router>
   );
 }
