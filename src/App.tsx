@@ -91,11 +91,22 @@ function DashboardSection({
               <p className="mb-4 text-sm leading-relaxed text-white/90">{entry.description}</p>
               <div className="mt-auto">
                 <AccessLinks kind={kind} localUrl={entry.localUrl} externalUrl={entry.externalUrl} />
-                {showStatus && (
-                  <span className={`mt-3 inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs text-white ${colors.bg} ${colors.border}`}>
-                    <span className={`h-2 w-2 rounded-full ${colors.dot}`} />
-                    {getStatusLabel(status)}
-                  </span>
+                {(showStatus || kind === "service") && (
+                  <div className="mt-3 flex items-center justify-between gap-2">
+                    {showStatus ? (
+                      <span className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs text-white ${colors.bg} ${colors.border}`}>
+                        <span className={`h-2 w-2 rounded-full ${colors.dot}`} />
+                        {getStatusLabel(status)}
+                      </span>
+                    ) : (
+                      <span aria-hidden="true" />
+                    )}
+                    {kind === "service" && (
+                      <span className="inline-flex items-center rounded-full border border-white/10 bg-white/10 px-2.5 py-1 text-xs text-white/80">
+                        {entry.category ?? "Other"}
+                      </span>
+                    )}
+                  </div>
                 )}
               </div>
             </article>
