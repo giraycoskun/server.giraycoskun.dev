@@ -349,6 +349,13 @@ function EntryEditor({
                 placeholder="https://github.com/…"
               />
             </Field>
+            <Field label="Docs URL">
+              <input
+                value={entry.docsUrl ?? ""}
+                onChange={(e) => update({ docsUrl: e.target.value })}
+                placeholder="https://docs.example.com"
+              />
+            </Field>
             <Field
               label="Visibility"
               hint="Public publishes external and source URLs. Summary publishes only name, description, and icon. Private requires sign-in."

@@ -191,6 +191,7 @@ export function createApp(
               ? {
                   externalUrl: entry.externalUrl,
                   sourceUrl: entry.sourceUrl,
+                  docsUrl: entry.docsUrl,
                   ...(viewerOnLocalNetwork && entry.localUrl
                     ? { localUrl: entry.localUrl }
                     : {}),

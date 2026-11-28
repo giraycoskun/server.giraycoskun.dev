@@ -29,6 +29,7 @@ export const entrySchema = z.object({
   localUrl: url.optional(),
   externalUrl: url.refine((value) => !value.includes("{host}"), "Only local URLs support {host}.").optional(),
   sourceUrl: url.refine((value) => !value.includes("{host}"), "Only local URLs support {host}.").optional(),
+  docsUrl: url.refine((value) => !value.includes("{host}"), "Only local URLs support {host}.").optional(),
   visibility: z.enum(["private", "public", "summary"]).default("private"),
   enabled: z.boolean().default(true),
 }).strict();

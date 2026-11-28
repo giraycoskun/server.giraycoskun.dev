@@ -1,4 +1,4 @@
-import { Github, Linkedin, FileText, ExternalLink, LogIn, Settings } from "lucide-react";
+import { Github, Linkedin, FileText, ExternalLink, BookOpen, LogIn, Settings } from "lucide-react";
 import { getAppData, useDashboard } from "./data/data.ts";
 import { configCategories } from "./data/catalog.ts";
 import type { CatalogEntry } from "./data/data.ts";
@@ -62,6 +62,18 @@ function DashboardSection({
                 <h3 className="flex-1 text-xl font-semibold leading-tight text-white">
                   {entry.title}
                 </h3>
+                {entry.docsUrl && (
+                  <a
+                    href={entry.docsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`${entry.title} documentation`}
+                    title="Documentation"
+                    className="shrink-0 text-white/70 hover:text-white"
+                  >
+                    <BookOpen className="h-4 w-4" />
+                  </a>
+                )}
                 {entry.sourceUrl && (
                   <a
                     href={entry.sourceUrl}
