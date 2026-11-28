@@ -1,3 +1,4 @@
+import { ExternalLink, House } from "lucide-react";
 import type { CatalogEntry } from "../data/data.ts";
 
 export function AccessLinks({ localUrl, externalUrl }: Pick<CatalogEntry, "localUrl" | "externalUrl">) {
@@ -6,21 +7,22 @@ export function AccessLinks({ localUrl, externalUrl }: Pick<CatalogEntry, "local
     { label: "External", url: externalUrl },
   ].filter(({ url }) => url);
 
-  if (!links.length) {
-    return <p className="text-sm text-white/75">No published access links</p>;
-  }
+  // Cards without any published link show nothing rather than filler text.
+  if (!links.length) return null;
 
   return (
-    <ul className="space-y-1">
+    <div className="flex flex-wrap gap-2">
       {links.map(({ label, url }) => (
-        <li key={label}>
-          <a href={url} className="inline-flex flex-wrap items-baseline gap-x-2 text-sm text-white hover:underline">
-            <span className="font-semibold">{label}</span>
-            <span className="break-all text-white/85">{url}</span>
-          </a>
-        </li>
+        <a
+          key={label}
+          href={url}
+          className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/12 px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/25"
+        >
+          {label === "External" ? <ExternalLink size={14} /> : <House size={14} />}
+          {label}
+        </a>
       ))}
-    </ul>
+    </div>
   );
 }
 
