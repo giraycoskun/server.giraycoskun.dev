@@ -7,10 +7,12 @@ import type { NetworkAddressesResult } from "../data/network-addresses.ts";
 import { AccessLinks, CatalogIcon } from "../components/access-links.tsx";
 
 const categoryColors: Record<string, string> = {
-  systemd: "from-orange-500 to-orange-700",
-  docker: "from-blue-500 to-blue-700",
-  nginx: "from-lime-500 to-lime-700",
-  default: "from-rose-500 to-rose-600",
+  Media: "from-purple-500/15 to-purple-700/15",
+  Network: "from-sky-500/15 to-sky-700/15",
+  Home: "from-emerald-500/15 to-emerald-700/15",
+  Development: "from-amber-500/15 to-amber-700/15",
+  Productivity: "from-teal-500/15 to-teal-700/15",
+  default: "from-slate-500/15 to-slate-600/15",
 };
 
 function NetworkAddresses({ addresses }: { addresses?: NetworkAddressesResult | null }) {
@@ -78,11 +80,11 @@ function PortMappingPage() {
   const { data, error, reload } = useDashboard();
   const showNetwork = Boolean(data?.authenticated && data.config.settings.showNetwork);
   const addresses = useNetworkAddresses(showNetwork);
-  const { remoteServices, localServices, projects } = useMemo(() => getAppData(data?.config), [data]);
+  const { remoteServices, localServices } = useMemo(() => getAppData(data?.config), [data]);
+  // Port mapping is about services; projects have no ports.
   const groups = [
     { title: "Remote Services", entries: remoteServices },
     { title: "Local Services", entries: localServices },
-    { title: "Projects", entries: projects },
   ];
   const search = searchTerm.trim().toLowerCase();
   const matchingGroups = groups.map(({ title, entries }) => ({
