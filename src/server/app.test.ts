@@ -14,6 +14,7 @@ import type {
   DashboardData,
   CatalogEntry,
 } from "../data/catalog.ts";
+import { emptyConfig, DEFAULT_CATEGORIES } from "../data/catalog.ts";
 
 const origin = "https://dashboard.example.test";
 async function instance(
@@ -99,7 +100,8 @@ test("anonymous reads omit private metadata and every local endpoint; authentica
     enabled: true,
     visibility,
     port: 9123,
-    category: "secret-category",
+    // Category labels are public now: the dashboard renders them as tabs.
+    category: "testing",
     localUrl: "http://{host}:9123/private",
     externalUrl: `https://public.example.test/${id}`,
     sourceUrl: "https://source.example.test",
@@ -150,8 +152,12 @@ test("anonymous reads omit private metadata and every local endpoint; authentica
     /secret-category|private\.example|entry-1|entry-4/,
   );
   assert.deepEqual(
+    data.config.services.map((item) => item.category),
+    ["testing", "testing"],
+  );
+  assert.deepEqual(
     data.config.services.map((item) => "category" in item),
-    [false, false],
+    [true, true],
   );
   assert.deepEqual(
     data.config.services.map((item) => "port" in item),
@@ -449,6 +455,51 @@ test("atomic saves reject stale revisions and unsafe data without changing saved
   ).json();
   assert.equal(history.length, 1);
   assert.equal(history[0].revision, 2);
+});
+
+test("categories are validated and pre-category configs fall back to the initial set", async (t) => {
+  const app = await instance(t);
+  const cookie = await app.login();
+  const record = await app.read(cookie);
+
+  // Duplicates (case-insensitive) are rejected without changing the store.
+  const duplicated = { ...record.config, categories: ["Media", "media"] };
+  assert.equal(
+    (
+      await app.send(
+        "/api/admin/config",
+        { revision: record.revision, config: duplicated },
+        cookie,
+        "PUT",
+      )
+    ).status,
+    400,
+  );
+  assert.equal((await app.read(cookie)).revision, record.revision);
+
+  // "Other" is implicit and cannot be defined as a tab.
+  const withOther = { ...record.config, categories: ["Media", "Other"] };
+  assert.equal(
+    (
+      await app.send(
+        "/api/admin/config",
+        { revision: record.revision, config: withOther },
+        cookie,
+        "PUT",
+      )
+    ).status,
+    400,
+  );
+
+  // A stored config predating the categories field falls back to the
+  // initial set on the public response.
+  const legacy = JSON.parse(JSON.stringify(emptyConfig("stabi")));
+  delete legacy.categories;
+  app.store.db
+    .prepare("UPDATE config SET content = ? WHERE id = 1")
+    .run(JSON.stringify(legacy));
+  const data: DashboardData = await (await app.request("/api/dashboard")).json();
+  assert.deepEqual(data.config.categories, DEFAULT_CATEGORIES);
 });
 
 test("legacy preview preserves both ID namespaces; import and export never include credentials", async (t) => {

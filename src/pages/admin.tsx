@@ -9,6 +9,7 @@ import {
   Trash2,
   ExternalLink,
   ShieldCheck,
+  X,
 } from "lucide-react";
 import { api, ApiError } from "../data/data.ts";
 import type {
@@ -70,16 +71,87 @@ function IconPicker({
   );
 }
 
+function CategoryManager({
+  categories,
+  onChange,
+  entries,
+}: {
+  categories: string[];
+  onChange: (next: string[]) => void;
+  entries: CatalogEntry[];
+}) {
+  const [name, setName] = useState("");
+  const used = new Map<string, number>();
+  for (const entry of entries) {
+    const key = entry.category ?? "Other";
+    used.set(key, (used.get(key) ?? 0) + 1);
+  }
+  const add = () => {
+    const value = name.trim();
+    if (!value) return;
+    if (categories.some((item) => item.toLowerCase() === value.toLowerCase()) || value.toLowerCase() === "other") {
+      setName("");
+      return;
+    }
+    if (categories.length >= 24) return;
+    onChange([...categories, value]);
+    setName("");
+  };
+  return (
+    <section className="admin-categories" aria-label="Service categories">
+      <div className="admin-section-heading">
+        <div>
+          <h2>Categories</h2>
+          <p>Tabs on the dashboard. Services without a category land in Other.</p>
+        </div>
+      </div>
+      <div className="admin-category-list">
+        {categories.map((item) => (
+          <span className="admin-category" key={item}>
+            {item}
+            <small>{used.get(item) ? `${used.get(item)} in use` : "unused"}</small>
+            <button
+              type="button"
+              aria-label={`Delete category ${item}`}
+              onClick={() => onChange(categories.filter((c) => c !== item))}
+            >
+              <X size={14} />
+            </button>
+          </span>
+        ))}
+        {!categories.length && <p className="admin-empty">No categories. Every service shows in All and Other.</p>}
+      </div>
+      <div className="admin-category-add">
+        <input
+          maxLength={40}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), add())}
+          placeholder="New category name"
+          aria-label="New category name"
+        />
+        <button type="button" onClick={add}>
+          <Plus size={14} /> Add category
+        </button>
+      </div>
+    </section>
+  );
+}
+
 function EntryEditor({
   entries,
   onChange,
   icons,
   kind,
+  categories = [],
+  onChangeCategories,
 }: {
   entries: CatalogEntry[];
   onChange: (entries: CatalogEntry[]) => void;
   icons: string[];
   kind: "service" | "project";
+  categories?: string[];
+  onChangeCategories?: (next: string[]) => void;
 }) {
   const [selected, setSelected] = useState<number>();
   const [search, setSearch] = useState("");
@@ -123,6 +195,13 @@ function EntryEditor({
           <Plus size={16} /> Add {kind}
         </button>
       </div>
+      {onChangeCategories && (
+        <CategoryManager
+          categories={categories}
+          entries={entries}
+          onChange={onChangeCategories}
+        />
+      )}
       <Field label={`Search ${kind}s`}>
         <input
           type="search"
@@ -216,12 +295,15 @@ function EntryEditor({
             </Field>
             <div className="admin-grid">
               <Field label="Category">
-                <input
-                  maxLength={40}
+                <select
                   value={entry.category ?? ""}
-                  onChange={(e) => update({ category: e.target.value })}
-                  placeholder="docker, systemd, nginx…"
-                />
+                  onChange={(e) => update({ category: e.target.value || undefined })}
+                >
+                  <option value="">Other</option>
+                  {categories.map((item) => (
+                    <option key={item} value={item}>{item}</option>
+                  ))}
+                </select>
               </Field>
               <Field label="Port (private)">
                 <input
@@ -684,11 +766,17 @@ export default function AdminPage() {
                 kind={tab === "Services" ? "service" : "project"}
                 entries={tab === "Services" ? draft.services : draft.projects}
                 icons={icons}
+                categories={draft.categories ?? []}
                 onChange={(entries) =>
                   setDraft({
                     ...draft,
                     [tab === "Services" ? "services" : "projects"]: entries,
                   })
+                }
+                onChangeCategories={
+                  tab === "Services"
+                    ? (next) => setDraft({ ...draft, categories: next })
+                    : undefined
                 }
               />
             )}

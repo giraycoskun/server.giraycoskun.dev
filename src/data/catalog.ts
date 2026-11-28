@@ -50,6 +50,19 @@ export const configSchema = z.object({
     showNetwork: z.boolean(),
     checkReachability: z.boolean(),
   }).strict(),
+  // Service categories for the dashboard tabs. "Other" is implicit and
+  // catches entries without an assigned category.
+  categories: z.array(text(40).min(1))
+    .max(24)
+    .refine(
+      (items) => new Set(items.map((item) => item.toLowerCase())).size === items.length,
+      "Categories must be unique.",
+    )
+    .refine(
+      (items) => !items.some((item) => item.toLowerCase() === "other"),
+      '"Other" is implicit and cannot be defined.',
+    )
+    .default(["Media", "Network", "Home", "Development", "Productivity"]),
   services: entries,
   projects: entries,
   links: z.array(z.object({
@@ -64,6 +77,14 @@ export type CatalogEntry = z.infer<typeof entrySchema>;
 export type DashboardConfig = z.infer<typeof configSchema>;
 export type ConfigRecord = { instanceId: string; revision: number; config: DashboardConfig };
 export type DashboardData = ConfigRecord & { authenticated: boolean };
+
+export const DEFAULT_CATEGORIES = ["Media", "Network", "Home", "Development", "Productivity"];
+
+// Stored configs predating the categories field are read without schema
+// validation, so fall back to the initial set at the edges.
+export function configCategories(config: DashboardConfig): string[] {
+  return Array.isArray(config.categories) ? config.categories : [...DEFAULT_CATEGORIES];
+}
 
 export function emptyConfig(name = "Server"): DashboardConfig {
   return configSchema.parse({

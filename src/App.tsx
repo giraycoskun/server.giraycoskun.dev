@@ -1,5 +1,6 @@
 import { Github, Linkedin, FileText, ExternalLink, LogIn, Settings } from "lucide-react";
 import { getAppData, useDashboard } from "./data/data.ts";
+import { configCategories } from "./data/catalog.ts";
 import type { CatalogEntry } from "./data/data.ts";
 import { AccessLinks, CatalogIcon } from "./components/access-links.tsx";
 import { useState, useEffect, useMemo, lazy, Suspense } from "react";
@@ -98,6 +99,19 @@ function HomeServerLanding() {
 
   const { data, error, reload } = useDashboard();
   const { projects, remoteServices, localServices } = useMemo(() => getAppData(data?.config), [data]);
+  const [category, setCategory] = useState("All");
+  const services = useMemo(() => [...remoteServices, ...localServices], [remoteServices, localServices]);
+  const serviceTabs = useMemo(() => {
+    const configured = data ? configCategories(data.config) : [];
+    const used = new Set(services.map((service) => service.category ?? "Other"));
+    const tabs = ["All", ...configured.filter((name) => used.has(name))];
+    if (used.has("Other") && !tabs.includes("Other")) tabs.push("Other");
+    return tabs;
+  }, [data, services]);
+  const activeCategory = serviceTabs.includes(category) ? category : "All";
+  const visibleServices = activeCategory === "All"
+    ? services
+    : services.filter((service) => (service.category ?? "Other") === activeCategory);
 
   useEffect(() => {
     if (!data?.config.settings.checkReachability) return;
@@ -187,8 +201,22 @@ function HomeServerLanding() {
 
         {projects.length + remoteServices.length + localServices.length === 0 && <p className="text-center text-white/80 py-12">No services or projects published yet.</p>}
         {projects.length > 0 && <DashboardSection title="Projects" kind="project" entries={projects} />}
-        {remoteServices.length > 0 && <DashboardSection title="Remote Services" kind="service" entries={remoteServices} urlStatuses={settings.checkReachability ? urlStatuses : undefined} />}
-        {localServices.length > 0 && <DashboardSection title="Local Services" kind="service" entries={localServices} urlStatuses={settings.checkReachability ? urlStatuses : undefined} />}
+        {services.length > 0 && (
+          <div className="flex flex-wrap justify-center gap-2 my-8 animate-fade-in">
+            {serviceTabs.map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                aria-pressed={tab === activeCategory}
+                onClick={() => setCategory(tab)}
+                className={`rounded-full border px-4 py-2 text-sm font-semibold transition ${tab === activeCategory ? "border-white bg-white text-indigo-900 shadow-sm" : "border-white/10 bg-white/10 text-white/75 hover:bg-white/20 hover:text-white"}`}
+              >
+                {tab}
+              </button>
+            ))}
+          </div>
+        )}
+        {visibleServices.length > 0 && <DashboardSection title="Services" kind="service" entries={visibleServices} urlStatuses={settings.checkReachability ? urlStatuses : undefined} />}
       </div>
 
       <style>{`

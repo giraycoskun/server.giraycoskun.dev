@@ -154,6 +154,81 @@
   margin: 0;
   font-size: 14px;
 }
+.admin-categories {
+  margin-bottom: 20px;
+  padding: 16px;
+  border: 1px solid #2b3951;
+  border-radius: 12px;
+  background: #101a2c;
+}
+.admin-categories .admin-section-heading {
+  margin-bottom: 12px;
+}
+.admin-category-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.admin-category {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 10px;
+  border: 1px solid #2b3951;
+  border-radius: 999px;
+  background: #1a2740;
+  color: #dbe4f5;
+  font-size: 13px;
+}
+.admin-category small {
+  font-size: 10px;
+  color: #7f8db1;
+}
+.admin-category button {
+  display: inline-flex;
+  padding: 3px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #8ea0c8;
+  cursor: pointer;
+}
+.admin-category button:hover {
+  background: #2b3951;
+  color: #fff;
+}
+.admin-category-add {
+  display: flex;
+  gap: 8px;
+}
+.admin-category-add input {
+  flex: 1;
+  max-width: 260px;
+  box-sizing: border-box;
+  border: 1px solid #3b4c67;
+  border-radius: 7px;
+  background: #0e182b;
+  color: #eef2ff;
+  padding: 10px 12px;
+  font: inherit;
+}
+.admin-category-add button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border: 1px solid #2b3951;
+  border-radius: 8px;
+  background: #1a2740;
+  color: #dbe4f5;
+  font-size: 13px;
+  cursor: pointer;
+}
+.admin-category-add button:hover {
+  background: #27324b;
+  color: #fff;
+}
 .admin-logo {
   width: 44px;
   height: 44px;

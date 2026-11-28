@@ -3,7 +3,7 @@ import type { Request, Response, NextFunction } from "express";
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { z, ZodError } from "zod";
-import { configSchema, exportSchema } from "../data/catalog.ts";
+import { configSchema, exportSchema, configCategories } from "../data/catalog.ts";
 import type { DashboardConfig, CatalogEntry } from "../data/catalog.ts";
 import { Store } from "./store.ts";
 import { getNetworkInfo } from "./network-info.ts";
@@ -184,6 +184,7 @@ export function createApp(
             title: entry.title,
             description: entry.description,
             icon: entry.icon,
+            category: entry.category,
             visibility: entry.visibility,
             enabled: true,
             ...(entry.visibility === "public"
@@ -202,6 +203,8 @@ export function createApp(
       authenticated: admin,
       config: {
         ...record.config,
+        // Older stored configs predate the categories field.
+        categories: configCategories(record.config),
         settings: {
           ...record.config.settings,
           privateHost: admin ? record.config.settings.privateHost : "",
