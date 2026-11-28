@@ -54,14 +54,6 @@ function DashboardSection({
               key={entry.id}
               className="flex min-w-0 flex-col rounded-2xl border border-white/10 bg-black/35 p-5 backdrop-blur-sm sm:p-6"
             >
-              {showStatus && (
-                <div className="mb-2 flex justify-end">
-                  <span className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs text-white ${colors.bg} ${colors.border}`}>
-                    <span className={`h-2 w-2 rounded-full ${colors.dot}`} />
-                    {getStatusLabel(status)}
-                  </span>
-                </div>
-              )}
               <div className="mb-3 flex items-center gap-3">
                 <CatalogIcon
                   icon={entry.icon}
@@ -99,6 +91,12 @@ function DashboardSection({
               <p className="mb-4 text-sm leading-relaxed text-white/90">{entry.description}</p>
               <div className="mt-auto">
                 <AccessLinks kind={kind} localUrl={entry.localUrl} externalUrl={entry.externalUrl} />
+                {showStatus && (
+                  <span className={`mt-3 inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs text-white ${colors.bg} ${colors.border}`}>
+                    <span className={`h-2 w-2 rounded-full ${colors.dot}`} />
+                    {getStatusLabel(status)}
+                  </span>
+                )}
               </div>
             </article>
           );
