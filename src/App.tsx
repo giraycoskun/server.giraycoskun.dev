@@ -92,14 +92,12 @@ function DashboardSection({
               <div className="mt-auto">
                 <AccessLinks kind={kind} localUrl={entry.localUrl} externalUrl={entry.externalUrl} />
                 {(showStatus || kind === "service") && (
-                  <div className="mt-3 flex items-center justify-between gap-2">
-                    {showStatus ? (
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    {showStatus && (
                       <span className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs text-white ${colors.bg} ${colors.border}`}>
                         <span className={`h-2 w-2 rounded-full ${colors.dot}`} />
                         {getStatusLabel(status)}
                       </span>
-                    ) : (
-                      <span aria-hidden="true" />
                     )}
                     {kind === "service" && (
                       <span className="inline-flex items-center rounded-full border border-white/10 bg-white/10 px-2.5 py-1 text-xs text-white/80">
@@ -245,7 +243,7 @@ function HomeServerLanding() {
       </div>
 
       <footer className="mt-16 bg-black/35 backdrop-blur-sm border-t border-white/10 animate-fade-in">
-          <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-5 sm:px-6">
+          <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-around gap-4 px-4 py-5 sm:px-6">
             <div className="flex flex-wrap items-center gap-5">
               {settings.email && (
                 <a
