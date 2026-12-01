@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
 import { backup } from "node:sqlite";
@@ -21,17 +21,20 @@ async function instance(
   t: TestContext,
   name = "stabi",
   path?: string,
-  options: { trustProxy?: string } = {},
+  options: { trustProxy?: string; host?: string } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "dashboard-test-"));
   const password = randomBytes(24).toString("hex");
   const store = new Store(path ?? join(dir, "dashboard.sqlite"), name);
   if (!store.hasAdmin()) await store.setPassword(password);
   writeFileSync(join(dir, "index.html"), "<html>Dashboard SPA</html>");
+  mkdirSync(join(dir, "assets"));
+  writeFileSync(join(dir, "assets", "app.js"), "console.log(1);");
   writeFileSync(join(dir, "network-info.json"), '{"lanIPv4":"192.0.2.50"}');
+  const host = options.host ?? "127.0.0.1";
   const server = createApp(store, { origin, staticDir: dir, ...options }).listen(
     0,
-    "127.0.0.1",
+    host,
   );
   await once(server, "listening");
   const address = server.address();
@@ -50,7 +53,7 @@ async function instance(
     rmSync(dir, { recursive: true, force: true });
   });
   const request = (route: string, options: RequestInit = {}) =>
-    fetch(`http://127.0.0.1:${address.port}${route}`, options);
+    fetch(`http://${host}:${address.port}${route}`, options);
   const send = (
     route: string,
     body: unknown,
@@ -656,4 +659,76 @@ test("SPA deep links work, unknown APIs return JSON, and a fresh install has no 
     404,
   );
   assert.equal((await app.request("/api/health")).status, 200);
+});
+
+test("missing assets 404 instead of the SPA shell; real assets cache immutably", async (t) => {
+  const app = await instance(t);
+  const missing = await app.request("/assets/nope.js", {
+    headers: { Accept: "*/*" },
+  });
+  assert.equal(missing.status, 404);
+  assert.doesNotMatch(await missing.text(), /Dashboard SPA/);
+  const asset = await app.request("/assets/app.js");
+  assert.equal(asset.status, 200);
+  assert.match(asset.headers.get("cache-control")!, /immutable/);
+  const deepLink = await app.request("/some/unknown/page", {
+    headers: { Accept: "text/html" },
+  });
+  assert.equal(deepLink.status, 200);
+  assert.match(await deepLink.text(), /Dashboard SPA/);
+});
+
+test("forwarded headers from non-loopback peers are ignored without TRUSTED_PROXIES", async (t) => {
+  const lan = Object.values(networkInterfaces())
+    .flat()
+    .find((entry) => entry?.family === "IPv4" && !entry.internal)?.address;
+  if (!lan) {
+    t.skip("no non-loopback interface to act as an untrusted peer");
+    return;
+  }
+  const app = await instance(t, "stabi", undefined, { host: lan });
+  const spoofed = await app.request("/api/login", {
+    method: "POST",
+    headers: {
+      Origin: "https://evil.example.test",
+      "Content-Type": "application/json",
+      "X-Forwarded-Host": "evil.example.test",
+      "X-Forwarded-Proto": "https",
+    },
+    body: JSON.stringify({ password: "wrong" }),
+  });
+  assert.equal(spoofed.status, 403);
+});
+
+test("configured trusted proxies may supply forwarded headers", async (t) => {
+  const trusted = await instance(t, "stabi", undefined, {
+    trustProxy: "127.0.0.1",
+  });
+  const throughProxy = await trusted.request("/api/login", {
+    method: "POST",
+    headers: {
+      Origin: "https://evil.example.test",
+      "Content-Type": "application/json",
+      "X-Forwarded-Host": "evil.example.test",
+      "X-Forwarded-Proto": "https",
+    },
+    body: JSON.stringify({ password: "wrong" }),
+  });
+  // The origin check passes, so the request reaches the login handler (401 for
+  // a wrong password) instead of being rejected as cross-site (403).
+  assert.equal(throughProxy.status, 401);
+});
+
+test("a full throttle bucket never locks out the real administrator", async (t) => {
+  const app = await instance(t);
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const response = await app.send("/api/login", { password: "wrong" });
+    assert.equal(response.status, 401);
+  }
+  assert.equal(
+    (await app.send("/api/login", { password: "wrong" })).status,
+    429,
+  );
+  // The correct password still signs in even though the bucket is full.
+  await app.login();
 });

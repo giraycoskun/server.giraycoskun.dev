@@ -51,17 +51,45 @@ export function createApp(
     res.set("Cache-Control", "private, no-store");
     next();
   });
+  // Forwarded headers are spoofable, so only honor them when the request's
+  // direct peer is a trusted proxy: one of the configured TRUSTED_PROXIES, or
+  // loopback (the on-host Vite/portal dev proxy; anything already on the host
+  // bypasses the app entirely anyway). Remote clients and unconfigured proxies
+  // get their client-supplied forwarded headers ignored.
+  const trustedProxies = (options.trustProxy ?? "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+  const peerIsTrustedProxy = (req: Request) => {
+    const peer = (req.socket.remoteAddress ?? "").replace(/^::ffff:/, "");
+    if (peer === "::1" || /^127\./.test(peer)) return true;
+    return trustedProxies.some((entry) => {
+      if (entry === peer) return true;
+      const [base, bits] = entry.split("/");
+      if (!bits || base.includes(":") || peer.includes(":")) return false;
+      const toLong = (ip: string) =>
+        ip
+          .split(".")
+          .reduce((acc, part) => (acc << 8) + Number(part), 0) >>> 0;
+      const mask = bits === "0" ? 0 : (~0 << (32 - Number(bits))) >>> 0;
+      return (toLong(peer) & mask) === (toLong(base) & mask);
+    });
+  };
   const sameOrigin = (req: Request) => {
     const header = req.headers.origin;
     if (!header) return false;
     if (header === origin) return true;
     // Vite's proxy rewrites Host to the upstream, so the portal supplies the
     // browser-facing host in X-Forwarded-Host. Nginx preserves Host instead.
-    const forwarded = req.headers["x-forwarded-host"];
-    const host = (Array.isArray(forwarded) ? forwarded[0] : forwarded)
+    const forwardedHost = peerIsTrustedProxy(req)
+      ? req.headers["x-forwarded-host"]
+      : undefined;
+    const host = (Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost)
       ?.split(",")[0]
       .trim() || req.headers.host;
-    const forwardedProto = req.headers["x-forwarded-proto"];
+    const forwardedProto = peerIsTrustedProxy(req)
+      ? req.headers["x-forwarded-proto"]
+      : undefined;
     const proto = (Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto)
       ?.split(",")[0]
       .trim() || req.protocol;
@@ -129,16 +157,19 @@ export function createApp(
       count: 0,
       until: now + 15 * 60 * 1000,
     };
-    if (attempt.count >= 10 || attempts.size >= 10000) {
-      res
-        .set("Retry-After", "900")
-        .status(429)
-        .json({ error: "Too many sign-in attempts. Try again in 15 minutes." });
-      return;
-    }
-    attempt.count++;
-    attempts.set(key, attempt);
+    const locked = attempt.count >= 10 || attempts.size >= 10000;
+    // Verify the password even when the bucket is full: a proxy misconfiguration
+    // must not lock the real administrator out; only wrong passwords get 429.
     if (!(await store.checkPassword(password))) {
+      if (locked) {
+        res
+          .set("Retry-After", "900")
+          .status(429)
+          .json({ error: "Too many sign-in attempts. Try again in 15 minutes." });
+        return;
+      }
+      attempt.count++;
+      attempts.set(key, attempt);
       res
         .status(401)
         .json({ error: "Invalid password or administrator not configured." });
@@ -296,6 +327,16 @@ export function createApp(
     res.sendStatus(404);
   });
   if (options.staticDir) {
+    // Hashed build assets never change under the same name; cache them hard so
+    // repeat visits skip revalidation. Everything else revalidates via ETag.
+    app.use(
+      "/assets",
+      express.static(resolve(options.staticDir, "assets"), {
+        immutable: true,
+        maxAge: "1y",
+        dotfiles: "deny",
+      }),
+    );
     app.use(
       express.static(resolve(options.staticDir), {
         index: false,
@@ -311,7 +352,10 @@ export function createApp(
       },
     );
     app.use((req, res, next) => {
-      if (req.method === "GET" && req.accepts("html")) {
+      // A missing file (e.g. /assets/nope.js) must 404 instead of getting the
+      // SPA shell with 200; only extension-less deep links fall back.
+      const lastSegment = req.path.split("/").pop() ?? "";
+      if (req.method === "GET" && req.accepts("html") && !lastSegment.includes(".")) {
         res
           .set("Cache-Control", "no-cache")
           .sendFile(resolve(options.staticDir!, "index.html"));

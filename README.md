@@ -161,7 +161,7 @@ docker compose exec dashboard node src/server/manage.ts backup /data/backup.sqli
 docker compose cp dashboard:/data/backup.sqlite ./backup.sqlite
 ```
 
-Before an image upgrade, take a backup. The app checks the schema version on startup and refuses an unknown version rather than modifying it. To restore, stop the app, replace the database file with a verified backup, start the app, and confirm the admin login and dashboard. Backups include authentication hashes and private content; protect them.
+Before an image upgrade, take a backup. The app checks the schema version on startup and refuses an unknown version rather than modifying it. To restore, stop the app, **delete the leftover `dashboard.sqlite-wal` and `dashboard.sqlite-shm` files before replacing the main file** — a stale WAL can otherwise replay deleted pages over the restored backup — then start the app and confirm the admin login and dashboard. Backups include authentication hashes and private content; protect them.
 
 ## API
 
