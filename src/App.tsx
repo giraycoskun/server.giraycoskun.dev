@@ -243,8 +243,8 @@ function HomeServerLanding() {
         )}
         {visibleServices.length > 0 && <DashboardSection title="Services" kind="service" entries={visibleServices} urlStatuses={settings.checkReachability ? urlStatuses : undefined} />}
 
-        <footer className="mt-16 border-t border-white/10 py-8 animate-fade-in">
-          <div className="flex flex-wrap items-center justify-center gap-5">
+        <footer className="mt-16 flex justify-center px-4 pb-10 animate-fade-in">
+          <div className="flex w-full max-w-3xl flex-wrap items-center justify-center gap-5 rounded-2xl border border-white/10 bg-black/30 px-6 py-6 backdrop-blur-sm">
             {settings.email && (
               <a
                 href={`mailto:${settings.email}`}
