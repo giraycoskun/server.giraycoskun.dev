@@ -44,6 +44,10 @@ export const configSchema = z.object({
     name: text(80).min(1),
     description: text(1000),
     owner: text(120),
+    email: text(120).refine(
+      (value) => !value || z.email().safeParse(value).success,
+      "Enter a valid email address or leave it blank.",
+    ).optional(),
     title: text(120).min(1),
     logo: icon,
     favicon: icon,

@@ -751,6 +751,17 @@ export default function AdminPage() {
                     onChange={(e) => setting("owner", e.target.value)}
                   />
                 </Field>
+                <Field
+                  label="Contact email"
+                  hint="Optional. Shown as a mail link in the footer."
+                >
+                  <input
+                    type="email"
+                    maxLength={120}
+                    value={settings.email ?? ""}
+                    onChange={(e) => setting("email", e.target.value)}
+                  />
+                </Field>
                 <div className="admin-grid">
                   <IconPicker
                     label="Logo"

@@ -1,4 +1,4 @@
-import { Github, Linkedin, FileText, ExternalLink, BookOpen, LogIn, Settings } from "lucide-react";
+import { Github, Linkedin, FileText, ExternalLink, BookOpen, Mail, LogIn, Settings } from "lucide-react";
 import { getAppData, useDashboard } from "./data/data.ts";
 import { configCategories } from "./data/catalog.ts";
 import type { CatalogEntry } from "./data/data.ts";
@@ -242,6 +242,37 @@ function HomeServerLanding() {
           </div>
         )}
         {visibleServices.length > 0 && <DashboardSection title="Services" kind="service" entries={visibleServices} urlStatuses={settings.checkReachability ? urlStatuses : undefined} />}
+
+        <footer className="mt-16 border-t border-white/10 py-8 animate-fade-in">
+          <div className="flex flex-wrap items-center justify-center gap-5">
+            {settings.email && (
+              <a
+                href={`mailto:${settings.email}`}
+                aria-label="Email"
+                title="Email"
+                className="text-white/60 transition hover:text-white"
+              >
+                <Mail className="h-5 w-5" />
+              </a>
+            )}
+            {socialLinks.map((link) => {
+              const Icon = socialIcons[link.icon];
+              return (
+                <a
+                  key={`footer-${link.name}-${link.url}`}
+                  href={link.url}
+                  target={link.url.startsWith("/") ? undefined : "_blank"}
+                  rel="noopener noreferrer"
+                  aria-label={link.name}
+                  title={link.name}
+                  className="text-white/60 transition hover:text-white"
+                >
+                  <Icon className="h-5 w-5" />
+                </a>
+              );
+            })}
+          </div>
+        </footer>
       </div>
 
       <style>{`
