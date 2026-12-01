@@ -15,6 +15,9 @@ dist-external
 *.local
 .env
 *.service
+data/
+*.sqlite*
+.amp/portals/
 
 # Editor directories and files
 .vscode/*
@@ -26,3 +29,5 @@ dist-external
 *.njsproj
 *.sln
 *.sw?
+
+.amp/in/

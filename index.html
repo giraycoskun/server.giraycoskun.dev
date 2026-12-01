@@ -4,7 +4,15 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/server.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>server.giraycoskun.dev</title>
+    <title>Server dashboard</title>
+    <script>
+      // Start the first dashboard fetch while the document parses, before the
+      // module graph loads; src/data/data.ts consumes it exactly once. Skipped
+      // on /admin, which reads its own endpoints.
+      if (!location.pathname.startsWith("/admin")) {
+        window.__dashboardRequest = fetch("/api/dashboard", { credentials: "same-origin" });
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

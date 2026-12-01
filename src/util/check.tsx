@@ -49,7 +49,7 @@ export function getStatusLabel(isRunning: boolean | undefined): string {
   if (isRunning === undefined) {
     return 'Waiting';
   }
-  return isRunning ? 'Running' : 'Offline';
+  return isRunning ? 'Reachable' : 'Unreachable';
 }
 
 /**

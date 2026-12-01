@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+mkdir -p data
+chmod 700 data
+
+if command -v amp >/dev/null 2>&1 && [ -f .amp/services.yaml ]; then
+  mkdir -p "$HOME/.cache/amp/logs"
+  timeout 8s amp orb services ensure >"$HOME/.cache/amp/logs/dashboard-services.log" 2>&1 || true
+fi
