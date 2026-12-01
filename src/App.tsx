@@ -242,38 +242,43 @@ function HomeServerLanding() {
           </div>
         )}
         {visibleServices.length > 0 && <DashboardSection title="Services" kind="service" entries={visibleServices} urlStatuses={settings.checkReachability ? urlStatuses : undefined} />}
+      </div>
 
-        <footer className="mt-16 flex justify-center px-4 pb-10 animate-fade-in">
-          <div className="flex w-full max-w-3xl flex-wrap items-center justify-center gap-5 rounded-2xl border border-white/10 bg-black/30 px-6 py-6 backdrop-blur-sm">
-            {settings.email && (
-              <a
-                href={`mailto:${settings.email}`}
-                aria-label="Email"
-                title="Email"
-                className="text-white/60 transition hover:text-white"
-              >
-                <Mail className="h-5 w-5" />
-              </a>
-            )}
-            {socialLinks.map((link) => {
-              const Icon = socialIcons[link.icon];
-              return (
+      <footer className="mt-16 bg-black/35 backdrop-blur-sm border-t border-white/10 animate-fade-in">
+          <div className="mx-auto flex w-full max-w-3xl flex-col items-center gap-4 px-4 py-6">
+            <div className="flex flex-wrap items-center justify-center gap-5">
+              {settings.email && (
                 <a
-                  key={`footer-${link.name}-${link.url}`}
-                  href={link.url}
-                  target={link.url.startsWith("/") ? undefined : "_blank"}
-                  rel="noopener noreferrer"
-                  aria-label={link.name}
-                  title={link.name}
+                  href={`mailto:${settings.email}`}
+                  aria-label="Email"
+                  title="Email"
                   className="text-white/60 transition hover:text-white"
                 >
-                  <Icon className="h-5 w-5" />
+                  <Mail className="h-5 w-5" />
                 </a>
-              );
-            })}
+              )}
+              {socialLinks.map((link) => {
+                const Icon = socialIcons[link.icon];
+                return (
+                  <a
+                    key={`footer-${link.name}-${link.url}`}
+                    href={link.url}
+                    target={link.url.startsWith("/") ? undefined : "_blank"}
+                    rel="noopener noreferrer"
+                    aria-label={link.name}
+                    title={link.name}
+                    className="text-white/60 transition hover:text-white"
+                  >
+                    <Icon className="h-5 w-5" />
+                  </a>
+                );
+              })}
+            </div>
+            <p className="text-xs text-white/50">
+              © {new Date().getFullYear()} {settings.owner || settings.name}
+            </p>
           </div>
-        </footer>
-      </div>
+      </footer>
 
       <style>{`
         @keyframes fadeInDown {
