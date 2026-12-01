@@ -245,8 +245,8 @@ function HomeServerLanding() {
       </div>
 
       <footer className="mt-16 bg-black/35 backdrop-blur-sm border-t border-white/10 animate-fade-in">
-          <div className="mx-auto flex w-full max-w-3xl flex-col items-center gap-4 px-4 py-6">
-            <div className="flex flex-wrap items-center justify-center gap-5">
+          <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-5 sm:px-6">
+            <div className="flex flex-wrap items-center gap-5">
               {settings.email && (
                 <a
                   href={`mailto:${settings.email}`}
