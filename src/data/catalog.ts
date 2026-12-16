@@ -19,11 +19,77 @@ const hostname = text(253).refine((value) => {
   } catch { return false; }
 }, "Use a hostname or IP without a scheme, port, or path.");
 
+export const MACHINE_KINDS = [
+  "server",
+  "desktop",
+  "laptop",
+  "nas",
+  "phone",
+  "tablet",
+  "tv",
+  "router",
+  "gateway",
+  "iot",
+  "printer",
+  "other",
+] as const;
+
+export const MACHINE_KIND_LABELS: Record<(typeof MACHINE_KINDS)[number], string> = {
+  server: "Server",
+  desktop: "Desktop",
+  laptop: "Laptop",
+  nas: "NAS",
+  phone: "Phone",
+  tablet: "Tablet",
+  tv: "TV",
+  router: "Router",
+  gateway: "Gateway",
+  iot: "IoT device",
+  printer: "Printer",
+  other: "Device",
+};
+
+export const NETWORK_LINK_KINDS = [
+  "lan",
+  "wifi",
+  "tailscale",
+  "wireguard",
+  "tunnel",
+] as const;
+
+export type NetworkLinkKind = (typeof NETWORK_LINK_KINDS)[number];
+
+export const NETWORK_LINK_LABELS: Record<NetworkLinkKind, string> = {
+  lan: "LAN",
+  wifi: "Wi-Fi",
+  tailscale: "Tailscale",
+  wireguard: "WireGuard",
+  tunnel: "Tunnel",
+};
+
+export function machineKindLabel(kind: (typeof MACHINE_KINDS)[number]) {
+  return MACHINE_KIND_LABELS[kind] ?? "Device";
+}
+
+export const machineSchema = z.object({
+  id: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  name: text(80).min(1),
+  kind: z.enum(MACHINE_KINDS).default("server"),
+  description: text(300).optional(),
+  // Hidden from anonymous responses; shown to signed-in administrators.
+  host: text(253).optional(),
+  // Uplink is the central gateway when omitted, or another machine to model
+  // an intermediate gateway / tunnel hop.
+  uplinkId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
+  link: z.enum(NETWORK_LINK_KINDS).default("lan"),
+}).strict();
+
 export const entrySchema = z.object({
   id: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   title: text(120).min(1),
   description: text(1000).optional(),
   category: text(40).optional(),
+  machineId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
   icon,
   port: z.number().int().min(1).max(65535).optional(),
   localUrl: url.optional(),
@@ -55,8 +121,8 @@ export const configSchema = z.object({
     showNetwork: z.boolean(),
     checkReachability: z.boolean(),
   }).strict(),
-  // Service categories for the dashboard tabs. "Other" is implicit and
-  // catches entries without an assigned category.
+  // Deployment labels offered when editing services. They are shown on
+  // service cards; "Other" is implicit for services without a label.
   categories: z.array(text(40).min(1))
     .max(24)
     .refine(
@@ -68,6 +134,7 @@ export const configSchema = z.object({
       '"Other" is implicit and cannot be defined.',
     )
     .default(["Media", "Network", "Home", "Development", "Productivity"]),
+  machines: z.array(machineSchema).max(60).default([]),
   services: entries,
   projects: entries,
   links: z.array(z.object({
@@ -75,7 +142,65 @@ export const configSchema = z.object({
     url: url.refine(Boolean, "A link URL is required.").refine((value) => !value.includes("{host}")),
     icon: z.enum(["github", "linkedin", "file", "link"]),
   }).strict()).max(20),
-}).strict();
+}).strict().superRefine((config, ctx) => {
+  const ids = new Set<number>();
+  for (const [index, machine] of config.machines.entries()) {
+    if (ids.has(machine.id))
+      ctx.addIssue({
+        code: "custom",
+        path: ["machines", index, "id"],
+        message: "Machine IDs must be unique.",
+      });
+    ids.add(machine.id);
+    if (machine.uplinkId !== undefined) {
+      if (machine.uplinkId === machine.id)
+        ctx.addIssue({
+          code: "custom",
+          path: ["machines", index, "uplinkId"],
+          message: "A machine cannot use itself as an uplink.",
+        });
+      else if (!config.machines.some((item) => item.id === machine.uplinkId))
+        ctx.addIssue({
+          code: "custom",
+          path: ["machines", index, "uplinkId"],
+          message: "Select an existing uplink machine.",
+        });
+    }
+  }
+  // Follow every uplink chain and reject loops.
+  const byId = new Map(config.machines.map((machine) => [machine.id, machine]));
+  for (const [index, machine] of config.machines.entries()) {
+    const seen = new Set<number>();
+    let current = machine;
+    while (current.uplinkId !== undefined && current.uplinkId !== current.id) {
+      if (seen.has(current.id)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["machines", index, "uplinkId"],
+          message: "Machine uplinks cannot form a loop.",
+        });
+        break;
+      }
+      seen.add(current.id);
+      const next = byId.get(current.uplinkId);
+      if (!next) break;
+      current = next;
+    }
+  }
+  for (const [kind, entries] of [
+    ["services", config.services],
+    ["projects", config.projects],
+  ] as const) {
+    for (const [index, entry] of entries.entries()) {
+      if (entry.machineId !== undefined && !ids.has(entry.machineId))
+        ctx.addIssue({
+          code: "custom",
+          path: [kind, index, "machineId"],
+          message: "Select a machine that exists.",
+        });
+    }
+  }
+});
 
 export const exportSchema = z.object({ schemaVersion: z.literal(1), config: configSchema }).strict();
 export type CatalogEntry = z.infer<typeof entrySchema>;
@@ -83,7 +208,32 @@ export type DashboardConfig = z.infer<typeof configSchema>;
 export type ConfigRecord = { instanceId: string; revision: number; config: DashboardConfig };
 export type DashboardData = ConfigRecord & { authenticated: boolean };
 
-export const DEFAULT_CATEGORIES = ["Media", "Network", "Home", "Development", "Productivity"];
+export const DEFAULT_CATEGORIES = ["docker", "systemd"];
+
+// Configs that still carry the original generic category defaults predate
+// the deployment-label model; expose the new deployment defaults in place.
+const LEGACY_DEFAULT_CATEGORIES = [
+  "Media",
+  "Network",
+  "Home",
+  "Development",
+  "Productivity",
+];
+
+export function migrateCategories(config: DashboardConfig): DashboardConfig {
+  const categories = config.categories;
+  if (
+    Array.isArray(categories) &&
+    categories.length === LEGACY_DEFAULT_CATEGORIES.length &&
+    categories.every((item, index) => item === LEGACY_DEFAULT_CATEGORIES[index])
+  ) {
+    return { ...config, categories: [...DEFAULT_CATEGORIES] };
+  }
+  return config;
+}
+
+export type Machine = z.infer<typeof machineSchema>;
+export type MachineKind = (typeof MACHINE_KINDS)[number];
 
 // Stored configs predating the categories field are read without schema
 // validation, so fall back to the initial set at the edges.
@@ -91,9 +241,14 @@ export function configCategories(config: DashboardConfig): string[] {
   return Array.isArray(config.categories) ? config.categories : [...DEFAULT_CATEGORIES];
 }
 
-export function emptyConfig(name = "Server"): DashboardConfig {
+// Configs saved before the home-network model have no machines field.
+export function configMachines(config: DashboardConfig): Machine[] {
+  return Array.isArray(config.machines) ? config.machines : [];
+}
+
+export function emptyConfig(name = "localhost"): DashboardConfig {
   return configSchema.parse({
     settings: { name, title: name, description: "", owner: "", logo: "server.svg", favicon: "server.svg", privateHost: "", showNetwork: false, checkReachability: false },
-    services: [], projects: [], links: [],
+    machines: [], services: [], projects: [], links: [],
   });
 }

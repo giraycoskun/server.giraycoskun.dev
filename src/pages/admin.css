@@ -366,6 +366,50 @@
   text-align: center;
   font-size: 14px;
 }
+.admin-machine-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border: 1px solid #3b4c67;
+  border-radius: 8px;
+  background: #1d2a44;
+  color: #c4cfff;
+}
+.admin-machine-services {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 16px;
+  margin-bottom: 24px;
+  max-height: 340px;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid #2b3951;
+  border-radius: 10px;
+  background: #0f192c;
+}
+.admin-machine-services .admin-check {
+  margin: 0;
+  padding: 7px 8px;
+  border-radius: 7px;
+  font-size: 13px;
+}
+.admin-machine-services .admin-check:hover {
+  background: #1b2942;
+}
+.admin-machine-services .admin-check img {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  object-fit: contain;
+}
+@media (max-width: 900px) {
+  .admin-machine-services {
+    grid-template-columns: 1fr;
+  }
+}
 .admin-error {
   border: 1px solid #97515d;
   border-radius: 8px;

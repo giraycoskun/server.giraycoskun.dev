@@ -11,7 +11,7 @@ if (process.env.NODE_ENV === "production" && !origin.startsWith("https://")) {
 }
 const store = new Store(
   process.env.DATABASE_PATH ?? "data/dashboard.sqlite",
-  process.env.INSTANCE_NAME ?? "Server",
+  process.env.INSTANCE_NAME ?? "localhost",
 );
 if (!store.hasAdmin() && process.env.ADMIN_PASSWORD_FILE) {
   await store.setPassword(

@@ -1,14 +1,20 @@
-import { Github, Linkedin, FileText, ExternalLink, BookOpen, LogIn, Settings } from "lucide-react";
-import { getAppData, useDashboard } from "./data/data.ts";
-import { configCategories } from "./data/catalog.ts";
-import type { CatalogEntry } from "./data/data.ts";
-import { AccessLinks, CatalogIcon } from "./components/access-links.tsx";
-import { useState, useEffect, useMemo, lazy, Suspense } from "react";
 import {
-  checkMultipleUrls,
-  getStatusLabel,
-  getStatusColorClasses,
-} from "./util/check.tsx";
+  ExternalLink,
+  FileText,
+  Github,
+  Linkedin,
+  LogIn,
+  Settings,
+} from "lucide-react";
+import { getAppData, useDashboard } from "./data/data.ts";
+import type { CatalogEntry, Machine } from "./data/catalog.ts";
+import { MachineIcon } from "./components/machine-icon.tsx";
+import { MACHINE_TINTS } from "./components/machine-visuals.ts";
+import { NetworkMap } from "./components/network-map.tsx";
+import type { NetworkMachine } from "./components/network-map.tsx";
+import { EntryGrid, SectionRule } from "./components/catalog-cards.tsx";
+import { useState, useEffect, useMemo, lazy, Suspense } from "react";
+import { checkMultipleUrls } from "./util/check.tsx";
 import {
   BrowserRouter as Router,
   Routes,
@@ -19,9 +25,88 @@ import {
 // Only the home page is part of the initial module graph; other routes load
 // on demand so they stay out of the first visit's module waterfall.
 const BashCommandsPage = lazy(() => import("./pages/commands.tsx"));
-const PortMappingPage = lazy(() => import("./pages/ports.tsx"));
 const NotFound = lazy(() => import("./pages/404.tsx"));
 const AdminPage = lazy(() => import("./pages/admin.tsx"));
+const CatalogPage = lazy(() => import("./pages/catalog.tsx"));
+const MachinePage = lazy(() => import("./pages/machine.tsx"));
+
+type MachineFilter = number | "all" | "unassigned";
+type MachineTab = { key: MachineFilter; label: string };
+
+function isUnassignedEntry(entry: CatalogEntry, machines: Machine[]) {
+  return (
+    entry.machineId === undefined ||
+    !machines.some((machine) => machine.id === entry.machineId)
+  );
+}
+
+function machineTabsFor(
+  entries: CatalogEntry[],
+  machines: Machine[],
+): MachineTab[] {
+  const tabs: MachineTab[] = [{ key: "all", label: "All" }];
+  for (const machine of machines) {
+    if (entries.some((entry) => entry.machineId === machine.id))
+      tabs.push({ key: machine.id, label: machine.name });
+  }
+  tabs.push({ key: "unassigned", label: "Unassigned" });
+  return tabs;
+}
+
+function filterEntriesByMachine(
+  entries: CatalogEntry[],
+  machines: Machine[],
+  filter: MachineFilter,
+) {
+  if (filter === "all") return entries;
+  if (filter === "unassigned")
+    return entries.filter((entry) => isUnassignedEntry(entry, machines));
+  return entries.filter((entry) => entry.machineId === filter);
+}
+
+function MachineCategoryTabs({
+  tabs,
+  active,
+  onSelect,
+}: {
+  tabs: MachineTab[];
+  active: MachineFilter;
+  onSelect: (key: MachineFilter) => void;
+}) {
+  if (tabs.length <= 1) return null;
+  return (
+    <div className="flex flex-col items-center gap-3">
+      {tabs
+        .filter((tab) => tab.key === "all")
+        .map((tab) => (
+          <button
+            key={String(tab.key)}
+            type="button"
+            aria-pressed={tab.key === active}
+            onClick={() => onSelect(tab.key)}
+            className={`rounded-full border px-4 py-1.5 text-sm font-semibold transition ${tab.key === active ? "border-white bg-white text-slate-900 shadow-sm" : "border-white/10 bg-white/[0.05] text-white/60 hover:bg-white/15 hover:text-white"}`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      <div className="flex flex-wrap justify-center gap-2">
+        {tabs
+          .filter((tab) => tab.key !== "all")
+          .map((tab) => (
+            <button
+              key={String(tab.key)}
+              type="button"
+              aria-pressed={tab.key === active}
+              onClick={() => onSelect(tab.key)}
+              className={`rounded-full border px-4 py-1.5 text-sm font-semibold transition ${tab.key === active ? "border-white bg-white text-slate-900 shadow-sm" : "border-white/10 bg-white/[0.05] text-white/60 hover:bg-white/15 hover:text-white"}`}
+            >
+              {tab.label}
+            </button>
+          ))}
+      </div>
+    </div>
+  );
+}
 
 function GithubBrandIcon({ className }: { className?: string }) {
   return (
@@ -47,118 +132,75 @@ function MailBrandIcon({ className }: { className?: string }) {
   );
 }
 
-function DashboardSection({
-  title,
-  kind,
-  entries,
-  urlStatuses,
-}: {
-  title: string;
-  kind: "project" | "service";
-  entries: CatalogEntry[];
-  urlStatuses?: Map<string, boolean>;
-}) {
-  return (
-    <section>
-      <div className="my-10 flex items-center justify-center">
-        <div className="h-px bg-white/10 flex-1" />
-        <h2 className="px-4 text-sm text-white/70 uppercase tracking-wider">{title}</h2>
-        <div className="h-px bg-white/10 flex-1" />
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 animate-fade-in-up">
-        {entries.map((entry) => {
-          const primaryUrl = entry.localUrl ?? entry.externalUrl;
-          const showStatus = urlStatuses && primaryUrl;
-          const status = primaryUrl ? urlStatuses?.get(primaryUrl) : undefined;
-          const colors = getStatusColorClasses(status);
-
-          return (
-            <article
-              key={entry.id}
-              className="flex min-w-0 flex-col rounded-2xl border border-white/10 bg-black/35 p-5 backdrop-blur-sm sm:p-6"
-            >
-              <div className="mb-3 flex items-center gap-3">
-                <CatalogIcon
-                  icon={entry.icon}
-                  fallback={kind === "project" ? "/default-project.svg" : "/service-icon.svg"}
-                />
-                <h3 className="flex-1 text-xl font-semibold leading-tight text-white">
-                  {entry.title}
-                </h3>
-                {entry.docsUrl && (
-                  <a
-                    href={entry.docsUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={`${entry.title} documentation`}
-                    title="Documentation"
-                    className="shrink-0 text-white/70 hover:text-white"
-                  >
-                    <BookOpen className="h-4 w-4" />
-                  </a>
-                )}
-                {entry.sourceUrl && (
-                  <a
-                    href={entry.sourceUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={/github\.com/i.test(entry.sourceUrl) ? `${entry.title} on GitHub` : `${entry.title} source`}
-                    className="shrink-0 text-white/70 hover:text-white"
-                  >
-                    {/github\.com/i.test(entry.sourceUrl)
-                      ? <Github className="h-4 w-4" />
-                      : <ExternalLink className="h-4 w-4" />}
-                  </a>
-                )}
-              </div>
-              <p className="mb-4 text-sm leading-relaxed text-white/90">{entry.description}</p>
-              <div className="mt-auto">
-                <AccessLinks kind={kind} localUrl={entry.localUrl} externalUrl={entry.externalUrl} />
-                {(showStatus || kind === "service") && (
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
-                    {showStatus && (
-                      <span className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs text-white ${colors.bg} ${colors.border}`}>
-                        <span className={`h-2 w-2 rounded-full ${colors.dot}`} />
-                        {getStatusLabel(status)}
-                      </span>
-                    )}
-                    {kind === "service" && (
-                      <span className="inline-flex items-center rounded-full border border-white/10 bg-white/10 px-2.5 py-1 text-xs text-white/80">
-                        {entry.category ?? "Other"}
-                      </span>
-                    )}
-                  </div>
-                )}
-              </div>
-            </article>
-          );
-        })}
-      </div>
-    </section>
-  );
-}
-
 function HomeServerLanding() {
-  const [urlStatuses, setUrlStatuses] = useState<Map<string, boolean>>(
-    new Map(),
+  const [urlStatuses, setUrlStatuses] = useState<Map<string, boolean>>(new Map());
+  const { data, error, reload } = useDashboard();
+  const { machines, projects, remoteServices, localServices } = useMemo(
+    () => getAppData(data?.config),
+    [data],
+  );
+  const [machineFilter, setMachineFilter] = useState<MachineFilter>("all");
+  const [projectFilter, setProjectFilter] = useState<MachineFilter>("all");
+
+  const services = useMemo(
+    () => [...remoteServices, ...localServices],
+    [remoteServices, localServices],
+  );
+  const machineServices: NetworkMachine[] = useMemo(
+    () =>
+      machines.map((machine) => ({
+        ...machine,
+        services: services.filter((service) => service.machineId === machine.id),
+      })),
+    [machines, services],
   );
 
-  const { data, error, reload } = useDashboard();
-  const { projects, remoteServices, localServices } = useMemo(() => getAppData(data?.config), [data]);
-  const [category, setCategory] = useState("All");
-  const services = useMemo(() => [...remoteServices, ...localServices], [remoteServices, localServices]);
-  const serviceTabs = useMemo(() => {
-    const configured = data ? configCategories(data.config) : [];
-    const used = new Set(services.map((service) => service.category ?? "Other"));
-    const tabs = ["All", ...configured.filter((name) => used.has(name))];
-    if (used.has("Other") && !tabs.includes("Other")) tabs.push("Other");
-    return tabs;
-  }, [data, services]);
-  const activeCategory = serviceTabs.includes(category) ? category : "All";
-  const visibleServices = activeCategory === "All"
-    ? services
-    : services.filter((service) => (service.category ?? "Other") === activeCategory);
+  // Service and project tabs are the machines hosting those entries.
+  const machineTabs = useMemo(
+    () => machineTabsFor(services, machines),
+    [machines, services],
+  );
+  const projectTabs = useMemo(
+    () => machineTabsFor(projects, machines),
+    [machines, projects],
+  );
+  const activeFilter = machineTabs.some((tab) => tab.key === machineFilter)
+    ? machineFilter
+    : "all";
+  const activeProjectFilter = projectTabs.some(
+    (tab) => tab.key === projectFilter,
+  )
+    ? projectFilter
+    : "all";
+  const visibleServices = useMemo(
+    () => filterEntriesByMachine(services, machines, activeFilter),
+    [services, machines, activeFilter],
+  );
+  const visibleProjects = useMemo(
+    () => filterEntriesByMachine(projects, machines, activeProjectFilter),
+    [projects, machines, activeProjectFilter],
+  );
+
+  // Group visible services under the machine that hosts them, preserving the
+  // admin-defined machine order. Anything without a valid machine comes last.
+  const serviceGroups = useMemo(() => {
+    const groups: { key: string; machine?: Machine; services: CatalogEntry[] }[] = [];
+    for (const machine of machines) {
+      const entries = visibleServices.filter(
+        (service) => service.machineId === machine.id,
+      );
+      if (entries.length)
+        groups.push({ key: `machine-${machine.id}`, machine, services: entries });
+    }
+    const unassigned = visibleServices.filter(
+      (service) =>
+        !service.machineId ||
+        !machines.some((machine) => machine.id === service.machineId),
+    );
+    if (unassigned.length)
+      groups.push({ key: "unassigned", services: unassigned });
+    return groups;
+  }, [machines, visibleServices]);
 
   useEffect(() => {
     if (!data?.config.settings.checkReachability) return;
@@ -173,142 +215,253 @@ function HomeServerLanding() {
     return () => { active = false; };
   }, [projects, remoteServices, localServices, data]);
 
-  if (!data) return <main className="min-h-screen bg-slate-900 p-12 text-white" aria-live="polite">{error || "Loading dashboard…"}{error && <button onClick={() => void reload()} className="ml-4">Retry</button>}</main>;
+  if (!data)
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-slate-950 p-12 text-white" aria-live="polite">
+        <div className="text-center">
+          <p className="text-white/70">{error || "Loading dashboard…"}</p>
+          {error && (
+            <button
+              type="button"
+              onClick={() => void reload()}
+              className="mt-4 rounded-full border border-white/15 bg-white/10 px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/20"
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      </main>
+    );
+
   const { settings, links: socialLinks } = data.config;
   const socialIcons = { github: Github, linkedin: Linkedin, file: FileText, link: ExternalLink };
+  const nothingPublished =
+    projects.length + remoteServices.length + localServices.length === 0;
 
   return (
-    <div className="min-h-screen w-screen bg-linear-to-br from-indigo-700 via-purple-700 to-purple-900 overflow-x-hidden">
+    <div className="relative min-h-screen w-full overflow-x-hidden bg-slate-950 text-white">
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0">
+        <div className="absolute -top-48 left-1/2 h-[36rem] w-[36rem] -translate-x-1/2 rounded-full bg-indigo-600/20 blur-[140px]" />
+        <div className="absolute -left-48 top-1/3 h-96 w-96 rounded-full bg-sky-500/10 blur-[120px]" />
+        <div className="absolute -right-32 bottom-0 h-96 w-96 rounded-full bg-fuchsia-600/10 blur-[140px]" />
+        <div className="absolute inset-0 opacity-[0.12] [background-image:radial-gradient(rgba(255,255,255,0.4)_1px,transparent_1px)] [background-size:32px_32px]" />
+      </div>
+
       <Link
         to="/admin"
         aria-label={data.authenticated ? "Admin board" : "Admin sign in"}
         title={data.authenticated ? "Admin board" : "Admin sign in"}
-        className="fixed top-4 right-4 z-50 flex h-10 w-10 items-center justify-center rounded-full bg-white/10 border border-white/10 text-white/70 backdrop-blur-sm transition hover:bg-white/25 hover:text-white focus:outline-none focus:ring-2 focus:ring-white/30"
+        className="fixed right-4 top-4 z-50 flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-white/10 text-white/70 backdrop-blur-sm transition hover:bg-white/25 hover:text-white focus:outline-none focus:ring-2 focus:ring-white/30"
       >
         {data.authenticated ? <Settings size={18} /> : <LogIn size={18} />}
       </Link>
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20">
-        {/* Header */}
-        <div className="text-center mb-10 animate-fade-in-down">
-          <h1 className="text-5xl md:text-6xl font-extrabold text-white mb-3 leading-tight tracking-tight drop-shadow-lg flex items-center justify-center gap-4">
-            <img
-              src={`/${settings.logo}`}
-              alt="server icon"
-              className="h-10 w-10 md:h-12 md:w-12 inline-block"
-            />
-            <span className="break-words min-w-0">{settings.name}</span>
-          </h1>
-          {settings.owner && (
-            <p className="text-xl md:text-2xl font-bold max-w-2xl mx-auto mt-0 text-right text-white/90">
-              by {settings.owner}
-            </p>
-          )}
+
+      <div className="relative mx-auto max-w-7xl px-4 py-14 sm:px-6 sm:py-16 lg:px-8">
+        <header className="mb-8 text-center animate-fade-in-down">
+          <div className="inline-block max-w-full text-left">
+            <h1 className="flex items-center gap-2 text-3xl font-extrabold leading-tight tracking-tight text-white drop-shadow-lg sm:gap-3 sm:text-5xl md:text-6xl">
+              <img
+                src={`/${settings.logo}`}
+                alt="server icon"
+                className="h-9 w-9 shrink-0 sm:h-14 sm:w-14"
+              />
+              <span className="min-w-0 break-words">{settings.name}</span>
+            </h1>
+            {settings.owner && (
+              <p className="mt-1 text-right text-lg font-bold text-white/85 sm:text-xl">
+                by {settings.owner}
+              </p>
+            )}
+          </div>
           {settings.description && (
-            <p className="text-lg md:text-xl text-white/95 max-w-2xl mx-auto mt-10">
+            <p className="mx-auto mt-6 max-w-2xl text-base text-white/65 sm:text-lg">
               {settings.description}
             </p>
           )}
-        </div>
+        </header>
 
-        {/* Social Links */}
-        <div className="flex flex-col md:flex-row gap-5 justify-center mb-10 animate-fade-in">
-          {socialLinks.map((link) => {
-            const Icon = socialIcons[link.icon];
-            return (
-              <a
-                key={`${link.name}-${link.url}`}
-                href={link.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label={link.name}
-                title={link.name}
-                className="bg-white/12 backdrop-blur-sm border border-white/10 px-6 py-3 rounded-full text-white font-semibold text-base flex items-center justify-center gap-3 transition transform duration-200 hover:bg-white/25 hover:-translate-y-1 shadow-sm focus:outline-none focus:ring-2 focus:ring-white/30"
-              >
-                <Icon size={18} className="text-white" />
-                <span className="leading-none text-white">{link.name}</span>
-              </a>
-            );
-          })}
-        </div>
-
-        <div className="flex flex-wrap justify-center my-10 gap-6 animate-fade-in">
-          <Link
-            to="/ports"
-            className="bg-white/12 backdrop-blur-sm border border-white/10 px-6 py-3 rounded-full text-white font-semibold text-base flex items-center justify-center gap-3 transition transform duration-200 hover:bg-white/25 hover:-translate-y-1 shadow-sm focus:outline-none focus:ring-2 focus:ring-white/30"
-          >
-            📍 Port Mapping
-          </Link>
-          <Link
-            to="/commands"
-            className="bg-white/12 backdrop-blur-sm border border-white/10 px-6 py-3 rounded-full text-white font-semibold text-base flex items-center justify-center gap-3 transition transform duration-200 hover:bg-white/25 hover:-translate-y-1 shadow-sm focus:outline-none focus:ring-2 focus:ring-white/30"
-          >
-            📖 Bash Commands Reference
-          </Link>
-        </div>
-
-        {projects.length + remoteServices.length + localServices.length === 0 && <p className="text-center text-white/80 py-12">No services or projects published yet.</p>}
-        {projects.length > 0 && <DashboardSection title="Projects" kind="project" entries={projects} urlStatuses={settings.checkReachability ? urlStatuses : undefined} />}
-        {services.length > 0 && (
-          <div className="flex flex-wrap justify-center gap-2 my-8 animate-fade-in">
-            {serviceTabs.map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                aria-pressed={tab === activeCategory}
-                onClick={() => setCategory(tab)}
-                className={`rounded-full border px-4 py-2 text-sm font-semibold transition ${tab === activeCategory ? "border-white bg-white text-indigo-900 shadow-sm" : "border-white/10 bg-white/10 text-white/75 hover:bg-white/20 hover:text-white"}`}
-              >
-                {tab}
-              </button>
-            ))}
-          </div>
-        )}
-        {visibleServices.length > 0 && <DashboardSection title="Services" kind="service" entries={visibleServices} urlStatuses={settings.checkReachability ? urlStatuses : undefined} />}
-      </div>
-
-      <footer className="mt-0 border-t border-white/10 bg-gray-950/55 py-6 text-white backdrop-blur-xl backdrop-saturate-150 animate-fade-in">
-          <div className="container mx-auto flex flex-col items-center justify-between gap-4 px-6 md:flex-row">
-            <div className="flex items-center space-x-4">
-              {settings.email && (
-                <a
-                  href={`mailto:${settings.email}`}
-                  aria-label="Gmail"
-                  title="Gmail"
-                  className="text-gray-300 transition hover:text-white"
-                >
-                  <MailBrandIcon className="h-6 w-6" />
-                </a>
-              )}
+        <div className="mb-10 flex flex-col items-center gap-2 animate-fade-in md:gap-3">
+          {socialLinks.length > 0 && (
+            <div className="flex flex-wrap items-center justify-center gap-1.5 md:gap-3">
               {socialLinks.map((link) => {
-                const Icon = link.icon === "github" ? GithubBrandIcon : link.icon === "linkedin" ? LinkedinBrandIcon : socialIcons[link.icon];
+                const Icon = socialIcons[link.icon];
+                const shortName =
+                  link.name
+                    .replace(/\s*\/.*$/, "")
+                    .replace(/^Personal\s+/i, "")
+                    .trim() || link.name;
                 return (
                   <a
-                    key={`footer-${link.name}-${link.url}`}
+                    key={`${link.name}-${link.url}`}
                     href={link.url}
                     target={link.url.startsWith("/") ? undefined : "_blank"}
                     rel="noopener noreferrer"
                     aria-label={link.name}
                     title={link.name}
-                    className="text-gray-300 transition hover:text-white"
+                    className="flex items-center justify-center gap-1.5 rounded-full border border-white/10 bg-white/[0.06] px-1.5 py-2 text-xs font-semibold text-white/85 backdrop-blur-sm transition hover:-translate-y-0.5 hover:bg-white/15 hover:text-white focus:outline-none focus:ring-2 focus:ring-white/30 max-[359px]:px-1 max-[359px]:text-[11px] md:gap-2 md:px-5 md:py-2.5 md:text-sm"
                   >
-                    <Icon className="h-6 w-6" />
+                    <Icon size={16} className="hidden shrink-0 md:block" />
+                    <span className="leading-none md:hidden">{shortName}</span>
+                    <span className="hidden leading-none md:inline">{link.name}</span>
                   </a>
                 );
               })}
             </div>
-            <p className="text-sm text-gray-400">
-              © {new Date().getFullYear()} {settings.owner || settings.name}. All rights reserved.
-            </p>
+          )}
+          <div className="flex flex-wrap items-center justify-center gap-1.5 md:gap-3">
+            <Link
+              to="/commands"
+              className="flex items-center justify-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-1.5 py-2 text-xs font-semibold text-white/65 transition hover:bg-white/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-white/30 max-[359px]:px-1 max-[359px]:text-[11px] md:gap-2 md:px-5 md:py-2.5 md:text-sm"
+            >
+              <span className="hidden md:inline" aria-hidden="true">📖</span>
+              Bash Commands
+            </Link>
+            <Link
+              to="/catalog"
+              aria-label="All services & projects"
+              className="flex items-center justify-center gap-1.5 rounded-full border border-indigo-300/25 bg-indigo-500/15 px-1.5 py-2 text-xs font-semibold text-indigo-100 transition hover:bg-indigo-500/25 focus:outline-none focus:ring-2 focus:ring-white/30 max-[359px]:px-1 max-[359px]:text-[11px] md:gap-2 md:px-5 md:py-2.5 md:text-sm"
+            >
+              <span className="hidden md:inline" aria-hidden="true">🗂️</span><span className="hidden max-[359px]:inline">All</span><span className="inline max-[359px]:hidden md:hidden">All entries</span><span className="hidden md:inline">All services &amp; projects</span>
+            </Link>
           </div>
+        </div>
+
+        <NetworkMap
+          machines={machineServices}
+          unassigned={
+            services.filter(
+              (service) =>
+                !service.machineId ||
+                !machines.some((machine) => machine.id === service.machineId),
+            ).length
+          }
+        />
+
+        {nothingPublished && (
+          <p className="py-16 text-center text-white/60">
+            No services or projects published yet.
+          </p>
+        )}
+
+        {projects.length > 0 && (
+          <section aria-label="Projects">
+            <SectionRule title="Projects" />
+            <MachineCategoryTabs
+              tabs={projectTabs}
+              active={activeProjectFilter}
+              onSelect={setProjectFilter}
+            />
+            {visibleProjects.length > 0 ? (
+              <div className="mt-10">
+                <EntryGrid
+                  entries={visibleProjects}
+                  kind="project"
+                  machines={machines}
+                  urlStatuses={settings.checkReachability ? urlStatuses : undefined}
+                />
+              </div>
+            ) : (
+              <p className="py-10 text-center text-sm text-white/45">
+                No projects match this view.
+              </p>
+            )}
+          </section>
+        )}
+
+        {services.length > 0 && (
+          <section aria-label="Services">
+            <SectionRule title="Services" />
+            <MachineCategoryTabs
+              tabs={machineTabs}
+              active={activeFilter}
+              onSelect={setMachineFilter}
+            />
+            {serviceGroups.map((group) => (
+              <div key={group.key} className="mt-10">
+                <div className="mb-4 flex items-center gap-3">
+                  <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${group.machine ? MACHINE_TINTS[group.machine.kind] : "border-slate-400/25 bg-slate-500/10 text-slate-300"}`}>
+                    <MachineIcon kind={group.machine?.kind ?? "other"} className="h-4 w-4" />
+                  </span>
+                  <h3 className="text-sm font-semibold text-white/85">
+                    {group.machine ? (
+                      <Link
+                        to={`/machine/${group.machine.id}`}
+                        className="transition hover:text-white"
+                      >
+                        {group.machine.name}
+                      </Link>
+                    ) : (
+                      "Unassigned"
+                    )}
+                  </h3>
+                  <span className="text-xs text-white/35">
+                    {group.services.length}{" "}
+                    {group.services.length === 1 ? "service" : "services"}
+                  </span>
+                  <span className="h-px flex-1 bg-white/10" />
+                  {group.machine?.host && (
+                    <span className="hidden text-xs text-white/30 sm:inline">
+                      {group.machine.host}
+                    </span>
+                  )}
+                </div>
+                <EntryGrid
+                  entries={group.services}
+                  kind="service"
+                  machines={machines}
+                  urlStatuses={settings.checkReachability ? urlStatuses : undefined}
+                />
+              </div>
+            ))}
+            {!serviceGroups.length && (
+              <p className="py-10 text-center text-sm text-white/45">
+                No services match this view.
+              </p>
+            )}
+          </section>
+        )}
+
+      </div>
+
+      <footer className="mt-16 border-t border-white/10 bg-gray-950/55 py-6 text-white backdrop-blur-xl backdrop-saturate-150 animate-fade-in">
+        <div className="container mx-auto flex flex-col items-center justify-between gap-4 px-6 md:flex-row">
+          <div className="flex items-center space-x-4">
+            {settings.email && (
+              <a
+                href={`mailto:${settings.email}`}
+                aria-label="Gmail"
+                title="Gmail"
+                className="text-gray-300 transition hover:text-white"
+              >
+                <MailBrandIcon className="h-6 w-6" />
+              </a>
+            )}
+            {socialLinks.map((link) => {
+              const Icon = link.icon === "github" ? GithubBrandIcon : link.icon === "linkedin" ? LinkedinBrandIcon : socialIcons[link.icon];
+              return (
+                <a
+                  key={`footer-${link.name}-${link.url}`}
+                  href={link.url}
+                  target={link.url.startsWith("/") ? undefined : "_blank"}
+                  rel="noopener noreferrer"
+                  aria-label={link.name}
+                  title={link.name}
+                  className="text-gray-300 transition hover:text-white"
+                >
+                  <Icon className="h-6 w-6" />
+                </a>
+              );
+            })}
+          </div>
+          <p className="text-sm text-gray-400">
+            © {new Date().getFullYear()} {settings.owner || settings.name}. All rights reserved.
+          </p>
+        </div>
       </footer>
 
       <style>{`
         @keyframes fadeInDown {
           from { opacity: 0; transform: translateY(-20px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
-        @keyframes fadeInUp {
-          from { opacity: 0; transform: translateY(20px); }
           to { opacity: 1; transform: translateY(0); }
         }
         @keyframes fadeIn {
@@ -317,7 +470,6 @@ function HomeServerLanding() {
         }
         .animate-fade-in-down { animation: fadeInDown 0.6s ease both; }
         .animate-fade-in { animation: fadeIn 0.9s ease 0.2s both; }
-        .animate-fade-in-up { animation: fadeInUp 0.9s ease 0.35s both; }
       `}</style>
     </div>
   );
@@ -340,8 +492,9 @@ export default function App() {
       <Suspense fallback={null}>
         <Routes>
           <Route path="/" element={<HomeServerLanding />} />
+          <Route path="/catalog" element={<CatalogPage />} />
+          <Route path="/machine/:id" element={<MachinePage />} />
           <Route path="/commands" element={<BashCommandsPage />} />
-          <Route path="/ports" element={<PortMappingPage />} />
           <Route path="/admin" element={<AdminPage />} />
           <Route path="/admin/login" element={<AdminPage />} />
           {/* ❌ 404 CATCH-ALL ROUTE */}

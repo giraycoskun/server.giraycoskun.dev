@@ -26,12 +26,20 @@ export function AccessLinks({ kind, localUrl, externalUrl }: { kind: "project" |
   );
 }
 
-export function CatalogIcon({ icon, fallback }: { icon: string; fallback: string }) {
+export function CatalogIcon({
+  icon,
+  fallback,
+  className = "h-9 w-9 shrink-0 rounded-md bg-white/90 object-contain p-1",
+}: {
+  icon: string;
+  fallback: string;
+  className?: string;
+}) {
   return (
     <img
       src={`/${icon}`}
       alt=""
-      className="h-9 w-9 shrink-0 rounded-md bg-white/90 object-contain p-1"
+      className={className}
       onError={({ currentTarget }) => {
         if (!currentTarget.src.endsWith(fallback)) currentTarget.src = fallback;
       }}

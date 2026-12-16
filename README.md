@@ -1,30 +1,33 @@
-# Server Dashboard
+# localhost Dashboard
 
-A self-hosted dashboard for services and projects, with an admin board that edits content at runtime. The same application can run on multiple servers; each installation keeps its own name, catalog, links, credentials, and SQLite database.
+A dashboard for the home network, deployed on a single VPS at **vps.giraycoskun.dev**. The landing page draws the LAN as a topology — internet, router, and every machine — and groups services under the machine that hosts them. A runtime admin board edits all of it without a rebuild.
 
-## What changed
+## What it does
 
-The dashboard is no longer tied to a build-time catalog or to `localhost`:
-
-- The landing page, Port Mapper, social links, title, logo, and favicon come from `/api/dashboard`.
-- `/admin` edits the instance name, branding, links, services, and projects without a rebuild.
-- Private entries require an administrator session, including on LAN and Tailscale.
-- Each installation owns a SQLite file; deployments use the same image with separate volumes.
-- The old dual-build (`dist-local` / `dist-external`) and source-pulling webhook deployment were retired.
+- The landing page shows a responsive LAN map: internet above an unnamed gateway core, with every machine orbiting that center. Hovering a node highlights it and previews what it hosts; clicking a node opens that machine's page.
+- **`/machine/:id`** shows a machine's hosted services and projects, its link type and uplink, and links to open each entry. **`/catalog`** lists all services and projects grouped by machine.
+- **Admin → Machines** adds, removes, and reorders machines, attaches services and projects, and sets each machine's uplink. Each machine has a kind (server, desktop, laptop, NAS, gateway, and so on), an optional description, and an optional LAN address that stays admin-only.
+- Machines can connect directly to the central gateway or use another machine as their uplink, with a link type of LAN, Wi-Fi, Tailscale, WireGuard, or Tunnel. This models intermediate gateways and remote links on the map.
+- Saving the admin board updates open dashboard tabs immediately, so added, removed, or re-linked nodes appear without a reload.
+- Services and projects are grouped under their machine on the catalog and machine pages; anything unattached appears under **Unassigned**. Projects come before services on the landing, catalog, and machine pages. Each landing section has machine-category tabs (All on top, then hosting machines plus Unassigned), and service cards show both their hosting machine and their deployment label (Docker, systemd, and so on).
+- Social, CV, and website links sit above the network map on the first row, with Bash Commands and All services & projects on the second row. On phones the pills use shorter labels so both rows stay intact.
+- Settings, machines, services, projects, links, branding, and credentials live in one SQLite database on the VPS. Nothing is baked into the build.
+- Private entries require an administrator session, including on LAN and Tailscale. Anonymous visitors see machines that host a visible service or project plus the uplink gateways those entries route through; machine addresses stay admin-only.
+- Deployment is a two-container Docker stack for `vps.giraycoskun.dev`; the host installs nothing besides Docker.
 
 ## Architecture
 
 ```text
 Browser
   └── proxy container (Nginx, TLS on host :80/:443, renders nginx.conf)
-        └── dashboard container (Node/Express, one per installation)
-              ├── serves dist/ (React SPA)
-              ├── /api/dashboard (filtered public/private content)
+        └── dashboard container (Node/Express)
+              ├── serves dist/ (React SPA: LAN diagram, services, projects)
+              ├── /api/dashboard (filtered machines, services, projects)
               ├── /api/admin/* (authenticated, validated edits)
               └── /data/dashboard.sqlite (persistent volume)
 ```
 
-The server is a single Node process. SQLite is opened with WAL mode and a busy timeout; run one application writer per database volume. Do not put the SQLite file on a shared network filesystem.
+The VPS runs one deployment. The server is a single Node process. SQLite is opened with WAL mode and a busy timeout; run one application writer per database volume. Do not put the SQLite file on a shared network filesystem.
 
 ## Local development
 
@@ -54,14 +57,15 @@ In **Admin → Backup**, choose **Preview existing catalog**. The preview shows 
 - local-only services become **Public summary** (name, description, and icon, no links or port);
 - the four links from the old landing page are included.
 
-Nothing is written until you confirm **Replace and save**. Review the preview first, especially if you are importing on a new server such as `stabi`.
+Nothing is written until you confirm **Replace and save**. Review the preview before replacing the live content.
 
 ## Admin board
 
 | Section | What it changes |
 | --- | --- |
-| General | Server name, browser title, description, owner byline, logo, favicon |
-| Services / Projects | Add, edit, delete, reorder, enable/disable, URLs, port, icon, visibility |
+| General | Dashboard name, browser title, description, owner byline, logo, favicon |
+| Machines | Add, edit, delete, and reorder LAN machines, attach services and projects, and set each machine's uplink and link type |
+| Services / Projects | Add, edit, delete, reorder, enable/disable, URLs, port, icon, category, hosting machine, visibility |
 | Links | Public social/useful links and their order |
 | Access | Private service hostname, network display, browser reachability checks |
 | Backup | Content export/import, legacy catalog preview, saved-change history |
@@ -88,23 +92,24 @@ Private data, local URLs, internal ports, categories, the private hostname, and 
 | `PORT` | `3000` | API/static listen port |
 | `HOST` | `127.0.0.1` | Bind address; Docker uses `0.0.0.0` |
 | `DATABASE_PATH` | `data/dashboard.sqlite` | SQLite file; Docker uses `/data/dashboard.sqlite` |
-| `INSTANCE_NAME` | `Server` | Name used only when creating a new database |
+| `INSTANCE_NAME` | `localhost` | Name used only when creating a new database |
 | `ADMIN_PASSWORD_FILE` | unset | Optional file read once to bootstrap the first password |
 | `TRUSTED_PROXIES` | unset | Comma-separated proxy IPs/CIDRs; leave empty unless the proxy is trusted. Behind a proxy this is also how the app sees real client networks |
 
 `INSTANCE_NAME` does not rename an existing instance and does not change the machine's hostname, DNS, or TLS certificate. Use **Admin → General** for the display name.
 
-## Deployment with Docker Compose
+## Deploying on the VPS
 
-The whole stack runs as containers: the dashboard serves the app and API, and a bundled Nginx container terminates TLS in front of it. Nothing is installed on the host system itself.
+Production runs only on the VPS at **vps.giraycoskun.dev**, as two containers on the host: the dashboard serves the app and API, and a bundled Nginx container terminates TLS in front of it. Nothing else is installed on the host.
 
 ```bash
-cp env.example .env
-# Set PUBLIC_ORIGIN and DASHBOARD_DOMAIN to the real HTTPS URL.
+cp env.example .env   # already points at https://vps.giraycoskun.dev
 mkdir -p certs
 # Put fullchain.pem and privkey.pem into ./certs (or set TLS_MOUNT/TLS_CERT/TLS_KEY).
 docker compose up -d --build
 ```
+
+Then open `https://vps.giraycoskun.dev/admin`, set the administrator password, and build the home network in **Machines** and **Services**.
 
 `dashboard` runs on the pinned, app-internal `appnet` network and has no published host port; only the `proxy` container is reachable on the host's 80/443. The database lives in the `dashboard-data` volume. The proxy renders `nginx.conf` (an envsubst template) at startup with `DASHBOARD_DOMAIN`, `TLS_CERT`, and `TLS_KEY` from the environment.
 
@@ -115,7 +120,7 @@ Mount an existing pair into `./certs`, or obtain one with the optional certbot p
 ```bash
 docker compose --profile certbot run --rm certbot \
   certonly --webroot -w /var/www/certbot \
-  -d stabi.example.com --email you@example.com --agree-tos
+  -d vps.giraycoskun.dev --email you@example.com --agree-tos
 docker compose exec proxy nginx -s reload
 ```
 
@@ -132,19 +137,6 @@ docker compose run --rm -T dashboard node src/server/manage.ts password < /path/
 ```
 
 Or set `ADMIN_PASSWORD_FILE` to a mounted secret file; it is read only when no administrator exists. Public registration is disabled.
-
-### A second server called `stabi`
-
-Each server runs its own copy of this stack with its own `.env`, certificate, and database volume — the images are identical, the content is not:
-
-```bash
-# stabi/.env
-PUBLIC_ORIGIN=https://stabi.example.com
-DASHBOARD_DOMAIN=stabi.example.com
-INSTANCE_NAME=stabi
-```
-
-Then open `https://stabi.example.com/admin`, set its password, import or create its content, and rename it under **General**. Changes on `stabi` do not affect `localhost`; the two databases are independent.
 
 ## Backups, upgrades, and restore
 
@@ -168,7 +160,7 @@ Before an image upgrade, take a backup. The app checks the schema version on sta
 | Route | Access | Purpose |
 | --- | --- | --- |
 | `GET /api/health` | public | Process and database health |
-| `GET /api/dashboard` | public, filtered | Settings and visible entries |
+| `GET /api/dashboard` | public, filtered | Settings, visible machines, and visible entries |
 | `GET /api/session` | public | Signed-in and configured state |
 | `POST /api/login` | public, origin-checked, throttled | Create a session |
 | `POST /api/logout` | public, origin-checked | Revoke the current session |
@@ -185,20 +177,23 @@ Before an image upgrade, take a backup. The app checks the schema version on sta
 ## Tests and checks
 
 ```bash
-pnpm test      # API integration tests, including privacy and multi-instance cases
+pnpm test      # API integration tests, including privacy and machine-visibility cases
 pnpm lint
 pnpm build
 ```
 
-The tests cover anonymous field filtering, session expiry/revocation, origin checks, stale revisions, unsafe URLs and icons, legacy migration counts, import/export, SPA deep links, independent instances, restart persistence, and backup restore.
+The tests cover anonymous field filtering, machine visibility and address privacy, machine, uplink, and project-hosting validation, session expiry/revocation, origin checks, stale revisions, unsafe URLs and icons, legacy migration counts, import/export, SPA deep links, restart persistence, and backup restore.
 
 ## Project structure
 
 | Path | Purpose |
 | --- | --- |
-| `src/App.tsx` | Landing page and router |
-| `src/pages/admin.tsx` | Admin board |
-| `src/pages/ports.tsx` | Port Mapper |
+| `src/App.tsx` | Landing page, LAN diagram, and router |
+| `src/pages/admin.tsx` | Admin board, including the Machines tab |
+| `src/pages/machine.tsx` | Per-machine services and projects page |
+| `src/pages/catalog.tsx` | All services and projects grouped by machine |
+| `src/components/catalog-cards.tsx` | Shared catalog card and grid |
+| `src/components/machine-icon.tsx` | Machine kind icons and labels |
 | `src/data/catalog.ts` | Shared schemas, types, and empty-instance defaults |
 | `src/data/data.ts` | Runtime API client and dashboard data hooks |
 | `src/server/app.ts` | Express routes, filtering, validation, sessions |
@@ -218,6 +213,7 @@ The tests cover anonymous field filtering, session expiry/revocation, origin che
 - Login is throttled per peer address. Only set `TRUSTED_PROXIES` when the proxy overwrites forwarding headers.
 - Writes are checked against `PUBLIC_ORIGIN` or the browser-facing host supplied by the reverse proxy. Proxies must preserve `Host` or overwrite `X-Forwarded-Host` and `X-Forwarded-Proto`.
 - Private data requires sign-in. Network location is not treated as authentication for private entries.
+- Anonymous viewers only receive machines that host a visible service or project, or serve as an uplink gateway for one; machine addresses are never included, and gateway-only ancestors expose no description.
 - Services that only have a local address are served to LAN and Tailscale viewers (loopback, RFC 1918, link-local, and the Tailscale `100.64/10` + unique-local ranges) and hidden from the public internet; public entries also expose their local URL to those viewers so "Open locally" works. The client network is the socket address, or the `X-Forwarded-For` chain when `TRUSTED_PROXIES` is set — a spoofable header must never be trusted from an untrusted proxy.
 - The admin board does not run shell commands, install services, or probe arbitrary URLs. Network information is read-only and admin-only.
 - Browser reachability checks are optional and are labelled as reachability from the current browser, not service health. They are disabled by default.

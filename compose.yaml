@@ -6,7 +6,7 @@ services:
     restart: unless-stopped
     environment:
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set the HTTPS dashboard origin in .env}
-      INSTANCE_NAME: ${INSTANCE_NAME:-stabi}
+      INSTANCE_NAME: ${INSTANCE_NAME:-localhost}
       # Only the proxy sits on the pinned app network, so its address is the
       # one trusted hop that can rewrite forwarding headers.
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-172.28.0.0/29}

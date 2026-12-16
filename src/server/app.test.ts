@@ -494,9 +494,20 @@ test("categories are validated and pre-category configs fall back to the initial
     400,
   );
 
-  // A stored config predating the categories field falls back to the
-  // initial set on the public response.
+  // The pre-deployment-label defaults are replaced on read; configs that
+  // predate the categories field altogether fall back to the new defaults.
   const legacy = JSON.parse(JSON.stringify(emptyConfig("stabi")));
+  const legacyDefaults = {
+    ...legacy,
+    categories: ["Media", "Network", "Home", "Development", "Productivity"],
+  };
+  app.store.db
+    .prepare("UPDATE config SET content = ? WHERE id = 1")
+    .run(JSON.stringify(legacyDefaults));
+  const migrated: DashboardData = await (
+    await app.request("/api/dashboard")
+  ).json();
+  assert.deepEqual(migrated.config.categories, DEFAULT_CATEGORIES);
   delete legacy.categories;
   app.store.db
     .prepare("UPDATE config SET content = ? WHERE id = 1")
@@ -641,7 +652,14 @@ test("separate instances, restarts, and a consistent database restore preserve i
 
 test("SPA deep links work, unknown APIs return JSON, and a fresh install has no public registration", async (t) => {
   const app = await instance(t);
-  for (const route of ["/", "/ports", "/commands", "/admin", "/admin/login"]) {
+  for (const route of [
+    "/",
+    "/catalog",
+    "/machine/1",
+    "/commands",
+    "/admin",
+    "/admin/login",
+  ]) {
     const response = await app.request(route);
     assert.equal(response.status, 200);
     assert.match(await response.text(), /Dashboard SPA/);
@@ -731,4 +749,224 @@ test("a full throttle bucket never locks out the real administrator", async (t) 
   );
   // The correct password still signs in even though the bucket is full.
   await app.login();
+});
+
+test("machines appear when they host visible services or projects and addresses stay admin-only", async (t) => {
+  const app = await instance(t);
+  const cookie = await app.login();
+  const record = await app.read(cookie);
+  record.config.machines = [
+    {
+      id: 1,
+      name: "media-server",
+      kind: "server",
+      description: "Runs the media stack",
+      host: "192.168.1.20",
+      uplinkId: 2,
+      link: "tailscale",
+    },
+    {
+      id: 2,
+      name: "private-desktop",
+      kind: "desktop",
+      host: "192.168.1.30",
+      link: "lan",
+    },
+    { id: 3, name: "docs-node", kind: "server", link: "lan" },
+  ];
+  record.config.services = [
+    {
+      id: 1,
+      title: "public-on-media",
+      icon: "server.svg",
+      visibility: "public",
+      enabled: true,
+      machineId: 1,
+      externalUrl: "https://public.example.test",
+      localUrl: "http://{host}:8080",
+    },
+    {
+      id: 2,
+      title: "private-on-desktop",
+      icon: "server.svg",
+      visibility: "private",
+      enabled: true,
+      machineId: 2,
+    },
+  ];
+  record.config.projects = [
+    {
+      id: 1,
+      title: "public-docs",
+      icon: "default-project.svg",
+      visibility: "public",
+      enabled: true,
+      machineId: 3,
+      externalUrl: "https://docs.example.test",
+    },
+  ];
+  assert.equal(
+    (
+      await app.send(
+        "/api/admin/config",
+        { revision: record.revision, config: record.config },
+        cookie,
+        "PUT",
+      )
+    ).status,
+    200,
+  );
+
+  const anonymous: DashboardData = await (
+    await app.request("/api/dashboard")
+  ).json();
+  // The machine hosting a publicly visible service is revealed together with
+  // its uplink gateway so the topology stays connected. Addresses and the
+  // private gateway description stay admin-only, and its private service is
+  // never published.
+  assert.deepEqual(anonymous.config.machines, [
+    {
+      id: 1,
+      name: "media-server",
+      kind: "server",
+      description: "Runs the media stack",
+      uplinkId: 2,
+      link: "tailscale",
+    },
+    {
+      id: 2,
+      name: "private-desktop",
+      kind: "desktop",
+      link: "lan",
+    },
+    {
+      id: 3,
+      name: "docs-node",
+      kind: "server",
+      link: "lan",
+    },
+  ]);
+  assert.equal(anonymous.config.services[0].machineId, 1);
+  assert.equal(anonymous.config.projects[0].machineId, 3);
+  assert.equal("host" in anonymous.config.machines[1], false);
+  assert.equal("description" in anonymous.config.machines[1], false);
+  assert.doesNotMatch(
+    JSON.stringify(anonymous),
+    /192\.168\.|private-on-desktop/,
+  );
+
+  const signedIn: DashboardData = await (
+    await app.request("/api/dashboard", { headers: { Cookie: cookie } })
+  ).json();
+  assert.deepEqual(
+    signedIn.config.machines.map((machine) => machine.id),
+    [1, 2, 3],
+  );
+  assert.equal(signedIn.config.machines[0].host, "192.168.1.20");
+  assert.equal(signedIn.config.machines[0].uplinkId, 2);
+  assert.equal(signedIn.config.machines[0].link, "tailscale");
+  assert.equal(signedIn.config.services.length, 2);
+
+  // A stored config from before the machine model is normalized on read.
+  const legacy = JSON.parse(JSON.stringify(emptyConfig("legacy")));
+  delete legacy.machines;
+  app.store.db
+    .prepare("UPDATE config SET content = ? WHERE id = 1")
+    .run(JSON.stringify(legacy));
+  const adminConfig: ConfigRecord = await (
+    await app.request("/api/admin/config", { headers: { Cookie: cookie } })
+  ).json();
+  assert.deepEqual(adminConfig.config.machines, []);
+  const legacyDashboard: DashboardData = await (
+    await app.request("/api/dashboard")
+  ).json();
+  assert.deepEqual(legacyDashboard.config.machines, []);
+});
+
+test("machine references and IDs are validated before saving", async (t) => {
+  const app = await instance(t);
+  const cookie = await app.login();
+  const record = await app.read(cookie);
+  const config = structuredClone(record.config);
+  config.machines = [
+    { id: 1, name: "media-server", kind: "server", link: "lan" },
+    {
+      id: 2,
+      name: "desktop",
+      kind: "desktop",
+      link: "tailscale",
+      uplinkId: 1,
+    },
+  ];
+  config.services = [
+    {
+      id: 1,
+      title: "attached",
+      icon: "server.svg",
+      visibility: "private",
+      enabled: true,
+      machineId: 1,
+    },
+  ];
+  config.projects = [
+    {
+      id: 1,
+      title: "hosted-project",
+      icon: "default-project.svg",
+      visibility: "public",
+      enabled: true,
+      machineId: 1,
+    },
+  ];
+  assert.equal(
+    (
+      await app.send(
+        "/api/admin/config",
+        { revision: record.revision, config },
+        cookie,
+        "PUT",
+      )
+    ).status,
+    200,
+  );
+
+  const [gateway, desktop] = config.machines;
+  const invalid = [
+    { ...config, machines: [config.machines[0], config.machines[0]] },
+    {
+      ...config,
+      machines: [{ ...gateway, uplinkId: 1 }, desktop],
+    },
+    {
+      ...config,
+      machines: [{ ...gateway, uplinkId: 99 }, desktop],
+    },
+    {
+      ...config,
+      machines: [{ ...gateway, uplinkId: 2 }, { ...desktop, uplinkId: 1 }],
+    },
+    {
+      ...config,
+      services: [{ ...config.services[0], machineId: 99 }],
+    },
+    {
+      ...config,
+      projects: [{ ...config.projects[0], machineId: 99 }],
+    },
+  ];
+  for (const candidate of invalid) {
+    assert.equal(
+      (
+        await app.send(
+          "/api/admin/config",
+          { revision: 2, config: candidate },
+          cookie,
+          "PUT",
+        )
+      ).status,
+      400,
+    );
+  }
+  assert.equal((await app.read(cookie)).revision, 2);
+  assert.deepEqual((await app.read(cookie)).config, config);
 });

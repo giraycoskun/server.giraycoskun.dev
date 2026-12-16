@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { configMachines } from "./catalog.ts";
 import type { DashboardData, DashboardConfig, CatalogEntry } from "./catalog.ts";
 
 export class ApiError extends Error {
@@ -32,6 +33,17 @@ declare global {
   }
 }
 
+const dashboardEventChannel = "dashboard-events";
+
+// Saves in the admin board broadcast to any open dashboard tab so the map
+// reflects added, removed, or re-linked machines without a manual reload.
+export function notifyDashboardUpdated() {
+  if (typeof BroadcastChannel === "undefined") return;
+  const channel = new BroadcastChannel(dashboardEventChannel);
+  channel.postMessage({ type: "dashboard-updated" });
+  channel.close();
+}
+
 let dashboardRequest: Promise<DashboardData> | undefined;
 
 function requestDashboard(): Promise<DashboardData> {
@@ -60,7 +72,16 @@ export function useDashboard() {
     const refresh = () => { if (document.visibilityState === "visible") void load(); };
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
-    return () => { window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", refresh); };
+    let channel: BroadcastChannel | undefined;
+    if (typeof BroadcastChannel !== "undefined") {
+      channel = new BroadcastChannel(dashboardEventChannel);
+      channel.addEventListener("message", refresh);
+    }
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+      channel?.close();
+    };
   }, [load]);
   useEffect(() => {
     if (!data) return;
@@ -81,6 +102,7 @@ export function getAppData(config?: DashboardConfig) {
   };
   const services = config?.services.map(resolveEntry) ?? [];
   return {
+    machines: config ? configMachines(config) : [],
     remoteServices: services.filter((service) => service.externalUrl),
     localServices: services.filter((service) => !service.externalUrl),
     projects: config?.projects.map(resolveEntry) ?? [],

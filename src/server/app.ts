@@ -3,8 +3,8 @@ import type { Request, Response, NextFunction } from "express";
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { z, ZodError } from "zod";
-import { configSchema, exportSchema, configCategories } from "../data/catalog.ts";
-import type { DashboardConfig, CatalogEntry } from "../data/catalog.ts";
+import { configSchema, exportSchema, configCategories, configMachines } from "../data/catalog.ts";
+import type { DashboardConfig, CatalogEntry, Machine } from "../data/catalog.ts";
 import { Store } from "./store.ts";
 import { getNetworkInfo } from "./network-info.ts";
 import { isLocalNetwork } from "./client-network.ts";
@@ -216,6 +216,7 @@ export function createApp(
             description: entry.description,
             icon: entry.icon,
             category: entry.category,
+            machineId: entry.machineId,
             visibility: entry.visibility,
             enabled: true,
             ...(entry.visibility === "public"
@@ -230,6 +231,52 @@ export function createApp(
               : {}),
           };
         });
+    const services = filter(record.config.services);
+    const projects = filter(record.config.projects);
+    const machines = configMachines(record.config);
+    // Anonymous viewers see machines hosting a visible service or project and
+    // the uplink gateways those machines route through, so the topology stays
+    // connected. Hosts stay admin-only, and ancestor-only gateways expose no
+    // description.
+    const publicMachines = (items: Machine[]) => {
+      const byId = new Map(items.map((machine) => [machine.id, machine]));
+      const serving = new Set(
+        items
+          .filter(
+            (machine) =>
+              services.some((service) => service.machineId === machine.id) ||
+              projects.some((project) => project.machineId === machine.id),
+          )
+          .map((machine) => machine.id),
+      );
+      const included = new Set(serving);
+      for (const id of serving) {
+        const seen = new Set<number>();
+        let current = byId.get(id);
+        while (
+          current?.uplinkId !== undefined &&
+          !seen.has(current.id)
+        ) {
+          seen.add(current.id);
+          const parent = byId.get(current.uplinkId);
+          if (!parent) break;
+          included.add(parent.id);
+          current = parent;
+        }
+      }
+      return items
+        .filter((machine) => included.has(machine.id))
+        .map(({ id, name, kind, description, uplinkId, link }) => ({
+          id,
+          name,
+          kind,
+          ...(serving.has(id) ? { description } : {}),
+          link,
+          ...(uplinkId !== undefined && included.has(uplinkId)
+            ? { uplinkId }
+            : {}),
+        }));
+    };
     res.json({
       ...record,
       authenticated: admin,
@@ -242,13 +289,23 @@ export function createApp(
           privateHost: admin ? record.config.settings.privateHost : "",
           showNetwork: admin && record.config.settings.showNetwork,
         },
-        services: filter(record.config.services),
-        projects: filter(record.config.projects),
+        machines: admin ? machines : publicMachines(machines),
+        services,
+        projects,
       },
     });
   });
   app.use("/api/admin", requireAdmin);
-  app.get("/api/admin/config", (_req, res) => res.json(store.read()));
+  // Older stored configs predate machines; normalize so the admin draft always
+  // has the complete shape it edits.
+  const adminRecord = () => {
+    const record = store.read();
+    return {
+      ...record,
+      config: { ...record.config, machines: configMachines(record.config) },
+    };
+  };
+  app.get("/api/admin/config", (_req, res) => res.json(adminRecord()));
   app.get("/api/admin/icons", (_req, res) => res.json(icons));
   app.get("/api/admin/history", (_req, res) => res.json(store.history()));
   app.get("/api/admin/network", async (_req, res) =>
@@ -287,7 +344,7 @@ export function createApp(
   app.get("/api/admin/export", (_req, res) => {
     res
       .attachment("dashboard-content.json")
-      .json({ schemaVersion: 1, config: store.read().config });
+      .json({ schemaVersion: 1, config: adminRecord().config });
   });
   app.post("/api/admin/import-preview", (req, res) => {
     const file = exportSchema.parse(req.body);
@@ -344,7 +401,13 @@ export function createApp(
       }),
     );
     app.get(
-      ["/", "/ports", "/commands", "/admin", "/admin/login"],
+      [
+        "/",
+        "/catalog",
+        "/commands",
+        "/admin",
+        "/admin/login",
+      ],
       (_req, res) => {
         res
           .set("Cache-Control", "no-cache")

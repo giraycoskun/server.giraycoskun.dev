@@ -11,16 +11,31 @@ import {
   ShieldCheck,
   X,
 } from "lucide-react";
-import { api, ApiError } from "../data/data.ts";
+import { api, ApiError, notifyDashboardUpdated } from "../data/data.ts";
+import {
+  MACHINE_KINDS,
+  NETWORK_LINK_KINDS,
+  NETWORK_LINK_LABELS,
+  machineKindLabel,
+} from "../data/catalog.ts";
 import type {
   CatalogEntry,
   ConfigRecord,
   DashboardConfig,
+  Machine,
 } from "../data/catalog.ts";
+import { MachineIcon } from "../components/machine-icon.tsx";
 import type { NetworkInfo } from "../data/network-addresses.ts";
 import "./admin.css";
 
-type Tab = "General" | "Services" | "Projects" | "Links" | "Access" | "Backup";
+type Tab =
+  | "General"
+  | "Machines"
+  | "Services"
+  | "Projects"
+  | "Links"
+  | "Access"
+  | "Backup";
 type History = {
   revision: number;
   at: string;
@@ -98,11 +113,11 @@ function CategoryManager({
     setName("");
   };
   return (
-    <section className="admin-categories" aria-label="Service categories">
+    <section className="admin-categories" aria-label="Service deployment labels">
       <div className="admin-section-heading">
         <div>
-          <h2>Categories</h2>
-          <p>Tabs on the dashboard. Services without a category land in Other.</p>
+          <h2>Deployment labels</h2>
+          <p>Shown on service cards next to the hosting machine. Services without a label show Other.</p>
         </div>
       </div>
       <div className="admin-category-list">
@@ -112,14 +127,14 @@ function CategoryManager({
             <small>{used.get(item) ? `${used.get(item)} in use` : "unused"}</small>
             <button
               type="button"
-              aria-label={`Delete category ${item}`}
+              aria-label={`Delete deployment label ${item}`}
               onClick={() => onChange(categories.filter((c) => c !== item))}
             >
               <X size={14} />
             </button>
           </span>
         ))}
-        {!categories.length && <p className="admin-empty">No categories. Every service shows in All and Other.</p>}
+        {!categories.length && <p className="admin-empty">No deployment labels. Services without one show Other.</p>}
       </div>
       <div className="admin-category-add">
         <input
@@ -127,14 +142,381 @@ function CategoryManager({
           value={name}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), add())}
-          placeholder="New category name"
-          aria-label="New category name"
+          placeholder="New deployment label"
+          aria-label="New deployment label"
         />
         <button type="button" onClick={add}>
-          <Plus size={14} /> Add category
+          <Plus size={14} /> Add label
         </button>
       </div>
     </section>
+  );
+}
+
+function MachineAttachList({
+  kind,
+  items,
+  machine,
+  onToggle,
+}: {
+  kind: "service" | "project";
+  items: CatalogEntry[];
+  machine: Machine;
+  onToggle: (entry: CatalogEntry, attached: boolean) => void;
+}) {
+  return (
+    <>
+      <h3>
+        {kind === "service" ? "Services" : "Projects"} on this machine
+      </h3>
+      <p>
+        Ticked {kind}s are attached to {machine.name} and grouped under it on
+        the machine page.
+      </p>
+      <div className="admin-machine-services">
+        {items.length ? (
+          items.map((item) => (
+            <label className="admin-check" key={item.id}>
+              <input
+                type="checkbox"
+                checked={item.machineId === machine.id}
+                onChange={(e) => onToggle(item, e.target.checked)}
+              />
+              <img src={`/${item.icon}`} alt="" />
+              <span>{item.title}</span>
+            </label>
+          ))
+        ) : (
+          <p className="admin-empty">
+            No {kind}s yet. Add one first, then attach it here.
+          </p>
+        )}
+      </div>
+    </>
+  );
+}
+
+function MachineManager({
+  machines,
+  services,
+  projects,
+  gatewayName,
+  onChange,
+  onChangeServices,
+  onChangeProjects,
+}: {
+  machines: Machine[];
+  services: CatalogEntry[];
+  projects: CatalogEntry[];
+  gatewayName: string;
+  onChange: (machines: Machine[]) => void;
+  onChangeServices: (services: CatalogEntry[]) => void;
+  onChangeProjects: (projects: CatalogEntry[]) => void;
+}) {
+  const [selected, setSelected] = useState<number | undefined>(
+    () => machines[0]?.id,
+  );
+  const machine = machines.find((item) => item.id === selected);
+  const update = (patch: Partial<Machine>) =>
+    onChange(
+      machines.map((item) =>
+        item.id === selected ? { ...item, ...patch } : item,
+      ),
+    );
+  const move = (index: number, delta: number) => {
+    const next = [...machines];
+    [next[index], next[index + delta]] = [next[index + delta], next[index]];
+    onChange(next);
+  };
+  const attachedCount = (id: number) =>
+    services.filter((service) => service.machineId === id).length;
+  const attachedProjectCount = (id: number) =>
+    projects.filter((project) => project.machineId === id).length;
+  // A machine cannot be routed through its own downstream machines without
+  // creating a loop, so hide those choices in the uplink picker.
+  const descendantIds = new Set<number>();
+  if (machine) {
+    const stack = machines
+      .filter((item) => item.uplinkId === machine.id)
+      .map((item) => item.id);
+    while (stack.length) {
+      const id = stack.pop()!;
+      if (descendantIds.has(id)) continue;
+      descendantIds.add(id);
+      for (const item of machines)
+        if (item.uplinkId === id) stack.push(item.id);
+    }
+  }
+  const toggleService = (service: CatalogEntry, attached: boolean) => {
+    if (!machine) return;
+    onChangeServices(
+      services.map((item) =>
+        item.id === service.id
+          ? { ...item, machineId: attached ? machine.id : undefined }
+          : item,
+      ),
+    );
+  };
+  const toggleProject = (project: CatalogEntry, attached: boolean) => {
+    if (!machine) return;
+    onChangeProjects(
+      projects.map((item) =>
+        item.id === project.id
+          ? { ...item, machineId: attached ? machine.id : undefined }
+          : item,
+      ),
+    );
+  };
+  return (
+    <>
+      <div className="admin-section-heading">
+        <div>
+          <h2>Home network machines</h2>
+          <p>
+            Each machine appears in the LAN diagram. Select one to edit it,
+            choose its uplink and link type, and attach the services it hosts.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            const id = Math.max(0, ...machines.map((item) => item.id)) + 1;
+            onChange([
+              ...machines,
+              { id, name: "New machine", kind: "server", link: "lan" },
+            ]);
+            setSelected(id);
+          }}
+        >
+          <Plus size={16} /> Add machine
+        </button>
+      </div>
+      <div className="admin-catalog">
+        <div className="admin-entry-list">
+          {!machines.length && (
+            <p className="admin-empty">
+              No machines yet. Add one for each computer, NAS, or server on
+              your network.
+            </p>
+          )}
+          {machines.map((item, index) => (
+            <div
+              className={`admin-entry ${selected === item.id ? "selected" : ""}`}
+              key={item.id}
+            >
+              <button
+                type="button"
+                className="admin-entry-select"
+                aria-pressed={selected === item.id}
+                onClick={() => setSelected(item.id)}
+              >
+                <span className="admin-machine-glyph">
+                  <MachineIcon kind={item.kind} className="h-5 w-5" />
+                </span>
+                <span>
+                  {item.name}
+                  <small>
+                    {machineKindLabel(item.kind)} · {attachedCount(item.id)}{" "}
+                    {attachedCount(item.id) === 1 ? "service" : "services"}
+                    {attachedProjectCount(item.id) > 0 &&
+                      ` · ${attachedProjectCount(item.id)} ${
+                        attachedProjectCount(item.id) === 1
+                          ? "project"
+                          : "projects"
+                      }`}
+                  </small>
+                  {(item.uplinkId !== undefined ||
+                    (item.link ?? "lan") !== "lan") && (
+                    <small>
+                      via {NETWORK_LINK_LABELS[item.link ?? "lan"]}
+                      {item.uplinkId !== undefined &&
+                        ` → ${machines.find((machineItem) => machineItem.id === item.uplinkId)?.name ?? "unknown"}`}
+                    </small>
+                  )}
+                </span>
+              </button>
+              <div className="admin-order">
+                <button
+                  type="button"
+                  aria-label={`Move ${item.name} up`}
+                  disabled={index === 0}
+                  onClick={() => move(index, -1)}
+                >
+                  <ArrowUp size={14} />
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Move ${item.name} down`}
+                  disabled={index === machines.length - 1}
+                  onClick={() => move(index, 1)}
+                >
+                  <ArrowDown size={14} />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+        {machine ? (
+          <section className="admin-editor" aria-label={`Edit ${machine.name}`}>
+            <div className="admin-section-heading">
+              <h3>Edit machine</h3>
+              <span className="admin-tag">ID {machine.id}</span>
+            </div>
+            <Field label="Name">
+              <input
+                required
+                maxLength={80}
+                value={machine.name}
+                onChange={(e) => update({ name: e.target.value })}
+              />
+            </Field>
+            <div className="admin-grid">
+              <Field label="Kind">
+                <select
+                  value={machine.kind}
+                  onChange={(e) =>
+                    update({ kind: e.target.value as Machine["kind"] })
+                  }
+                >
+                  {MACHINE_KINDS.map((kind) => (
+                    <option key={kind} value={kind}>
+                      {machineKindLabel(kind)}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field
+                label="LAN address or location"
+                hint="Optional. Hidden from anonymous visitors; shown to signed-in admins."
+              >
+                <input
+                  maxLength={253}
+                  value={machine.host ?? ""}
+                  onChange={(e) =>
+                    update({ host: e.target.value || undefined })
+                  }
+                  placeholder="192.168.1.20"
+                />
+              </Field>
+            </div>
+            <div className="admin-grid">
+              <Field
+                label="Uplink"
+                hint="Direct machines connect to the gateway. Pick another machine to route through an intermediate gateway or tunnel."
+              >
+                <select
+                  value={machine.uplinkId ?? ""}
+                  onChange={(e) =>
+                    update({
+                      uplinkId: e.target.value
+                        ? Number(e.target.value)
+                        : undefined,
+                    })
+                  }
+                >
+                  <option value="">Gateway · {gatewayName}</option>
+                  {machines
+                    .filter(
+                      (item) =>
+                        item.id !== machine.id &&
+                        !descendantIds.has(item.id),
+                    )
+                    .map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name}
+                      </option>
+                    ))}
+                </select>
+              </Field>
+              <Field
+                label="Link type"
+                hint="How this machine reaches its uplink."
+              >
+                <select
+                  value={machine.link ?? "lan"}
+                  onChange={(e) =>
+                    update({ link: e.target.value as Machine["link"] })
+                  }
+                >
+                  {NETWORK_LINK_KINDS.map((kind) => (
+                    <option key={kind} value={kind}>
+                      {NETWORK_LINK_LABELS[kind]}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+            <Field label="Description">
+              <textarea
+                maxLength={300}
+                value={machine.description ?? ""}
+                onChange={(e) =>
+                  update({ description: e.target.value || undefined })
+                }
+                placeholder="What is this machine used for?"
+              />
+            </Field>
+            <MachineAttachList
+              kind="service"
+              items={services}
+              machine={machine}
+              onToggle={toggleService}
+            />
+            <MachineAttachList
+              kind="project"
+              items={projects}
+              machine={machine}
+              onToggle={toggleProject}
+            />
+            <button
+              type="button"
+              className="danger"
+              onClick={() => {
+                if (
+                  window.confirm(
+                    `Delete ${machine.name}? Its services and projects stay on the dashboard as unassigned. This takes effect when you save.`,
+                  )
+                ) {
+                  onChange(
+                    machines
+                      .filter((item) => item.id !== machine.id)
+                      .map((item) =>
+                        item.uplinkId === machine.id
+                          ? { ...item, uplinkId: undefined }
+                          : item,
+                      ),
+                  );
+                  onChangeServices(
+                    services.map((service) =>
+                      service.machineId === machine.id
+                        ? { ...service, machineId: undefined }
+                        : service,
+                    ),
+                  );
+                  onChangeProjects(
+                    projects.map((project) =>
+                      project.machineId === machine.id
+                        ? { ...project, machineId: undefined }
+                        : project,
+                    ),
+                  );
+                  setSelected(undefined);
+                }
+              }}
+            >
+              <Trash2 size={15} />
+              Delete machine
+            </button>
+          </section>
+        ) : (
+          machines.length > 0 && (
+            <p className="admin-empty">
+              Select a machine to edit its details or attach services.
+            </p>
+          )
+        )}
+      </div>
+    </>
   );
 }
 
@@ -145,6 +527,7 @@ function EntryEditor({
   kind,
   categories = [],
   onChangeCategories,
+  machines = [],
 }: {
   entries: CatalogEntry[];
   onChange: (entries: CatalogEntry[]) => void;
@@ -152,6 +535,7 @@ function EntryEditor({
   kind: "service" | "project";
   categories?: string[];
   onChangeCategories?: (next: string[]) => void;
+  machines?: Machine[];
 }) {
   const [selected, setSelected] = useState<number>();
   const [search, setSearch] = useState("");
@@ -294,13 +678,20 @@ function EntryEditor({
               />
             </Field>
             <div className="admin-grid">
-              <Field label="Category">
+              <Field label={kind === "service" ? "Deployment" : "Category"}>
                 <select
                   value={entry.category ?? ""}
                   onChange={(e) => update({ category: e.target.value || undefined })}
                 >
                   <option value="">Other</option>
-                  {categories.map((item) => (
+                  {[
+                    ...new Set([
+                      ...categories,
+                      ...entries
+                        .map((item) => item.category)
+                        .filter((item): item is string => Boolean(item)),
+                    ]),
+                  ].map((item) => (
                     <option key={item} value={item}>{item}</option>
                   ))}
                 </select>
@@ -319,6 +710,28 @@ function EntryEditor({
                 />
               </Field>
             </div>
+            <Field
+              label="Machine"
+              hint={`Hosts this ${kind} on a machine page and groups it under that machine. Unassigned ${kind}s stay in the catalog only.`}
+            >
+              <select
+                value={entry.machineId ?? ""}
+                onChange={(e) =>
+                  update({
+                    machineId: e.target.value
+                      ? Number(e.target.value)
+                      : undefined,
+                  })
+                }
+              >
+                <option value="">Unassigned</option>
+                {machines.map((machine) => (
+                  <option key={machine.id} value={machine.id}>
+                    {machine.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
             <IconPicker
               label="Icon"
               value={entry.icon}
@@ -490,7 +903,8 @@ export default function AdminPage() {
       setRecord(next);
       setDraft(next.config);
       setPreview(undefined);
-      setNotice("Saved. Your dashboard is up to date.");
+      notifyDashboardUpdated();
+      setNotice("Saved. Open dashboards refresh automatically.");
       setHistory(await api<History>("/admin/history"));
     } catch (error) {
       fail(error);
@@ -518,7 +932,8 @@ export default function AdminPage() {
           <Server size={32} />
           <h1>Admin sign in</h1>
           <p>
-            Manage this server’s dashboard. Private data stays behind sign-in.
+            Manage this home network dashboard. Private data stays behind
+            sign-in.
           </p>
           {error && (
             <p role="alert" className="admin-error">
@@ -633,12 +1048,15 @@ export default function AdminPage() {
         </header>
         <div className="admin-security">
           <ShieldCheck size={16} />
-          <span>Independent instance. Changes affect only this server.</span>
+          <span>
+            Changes publish when you save; private entries stay behind sign-in.
+          </span>
         </div>
         <nav className="admin-tabs" aria-label="Admin sections">
           {(
             [
               "General",
+              "Machines",
               "Services",
               "Projects",
               "Links",
@@ -656,6 +1074,9 @@ export default function AdminPage() {
               }}
             >
               {item}
+              {item === "Machines" && (
+                <span>{draft.machines?.length ?? 0}</span>
+              )}
               {item === "Services" && <span>{draft.services.length}</span>}
               {item === "Projects" && <span>{draft.projects.length}</span>}
             </button>
@@ -702,26 +1123,26 @@ export default function AdminPage() {
               <>
                 <div className="admin-section-heading">
                   <div>
-                    <h2>Server identity</h2>
+                    <h2>Dashboard identity</h2>
                     <p>
-                      Your name and branding, independent of the machine’s
-                      hostname.
+                      The name and branding visitors see at the top of the
+                      dashboard.
                     </p>
                   </div>
                   <img
                     className="admin-logo"
                     src={`/${settings.logo}`}
-                    alt="Current server logo"
+                    alt="Current dashboard logo"
                   />
                 </div>
                 <div className="admin-grid">
-                  <Field label="Server name">
+                  <Field label="Dashboard name">
                     <input
                       required
                       maxLength={80}
                       value={settings.name}
                       onChange={(e) => setting("name", e.target.value)}
-                      placeholder="stabi"
+                      placeholder="Home Network"
                     />
                   </Field>
                   <Field label="Browser title">
@@ -738,7 +1159,7 @@ export default function AdminPage() {
                     maxLength={1000}
                     value={settings.description}
                     onChange={(e) => setting("description", e.target.value)}
-                    placeholder="What is this server for?"
+                    placeholder="What runs on this home network?"
                   />
                 </Field>
                 <Field
@@ -778,6 +1199,17 @@ export default function AdminPage() {
                 </div>
               </>
             )}
+            {tab === "Machines" && (
+              <MachineManager
+                machines={draft.machines ?? []}
+                services={draft.services}
+                projects={draft.projects}
+                gatewayName={settings.name}
+                onChange={(machines) => setDraft({ ...draft, machines })}
+                onChangeServices={(services) => setDraft({ ...draft, services })}
+                onChangeProjects={(projects) => setDraft({ ...draft, projects })}
+              />
+            )}
             {(tab === "Services" || tab === "Projects") && (
               <EntryEditor
                 key={tab}
@@ -785,6 +1217,7 @@ export default function AdminPage() {
                 entries={tab === "Services" ? draft.services : draft.projects}
                 icons={icons}
                 categories={draft.categories ?? []}
+                machines={draft.machines ?? []}
                 onChange={(entries) =>
                   setDraft({
                     ...draft,
@@ -935,17 +1368,9 @@ export default function AdminPage() {
                   <input
                     value={settings.privateHost}
                     onChange={(e) => setting("privateHost", e.target.value)}
-                    placeholder="stabi.example.ts.net"
+                    placeholder="192.168.1.10"
                   />
                 </Field>
-                <label className="admin-check">
-                  <input
-                    type="checkbox"
-                    checked={settings.showNetwork}
-                    onChange={(e) => setting("showNetwork", e.target.checked)}
-                  />
-                  Show network addresses on Port Mapper when signed in
-                </label>
                 <label className="admin-check">
                   <input
                     type="checkbox"
@@ -1059,12 +1484,14 @@ export default function AdminPage() {
                   <section className="admin-import" aria-label="Import preview">
                     <h3>Review replacement</h3>
                     <p>
-                      This replaces all settings, links, services, and projects
-                      on <strong>{record.config.settings.name}</strong>. The
+                      This replaces all settings, links, machines, services,
+                      and projects on{" "}
+                      <strong>{record.config.settings.name}</strong>. The
                       instance ID and administrator stay unchanged.
                     </p>
                     <p>
                       Name: <strong>{preview.settings.name}</strong> ·{" "}
+                      {preview.machines?.length ?? 0} machines ·{" "}
                       {preview.services.length} services ·{" "}
                       {preview.projects.length} projects ·{" "}
                       {preview.links.length} public links
