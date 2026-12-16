@@ -1,6 +1,8 @@
 # localhost Dashboard
 
-A dashboard for the home network, deployed on a single VPS at **vps.giraycoskun.dev**. The landing page draws the LAN as a topology — internet, router, and every machine — and groups services under the machine that hosts them. A runtime admin board edits all of it without a rebuild.
+[![CI](https://github.com/giraycoskun/server.giraycoskun.dev/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/giraycoskun/server.giraycoskun.dev/actions/workflows/ci.yml) [![Website](https://img.shields.io/badge/website-vps.giraycoskun.dev-4f46e5)](https://vps.giraycoskun.dev)
+
+A dashboard for the home network, deployed on a single VPS at **[vps.giraycoskun.dev](https://vps.giraycoskun.dev)**. The landing page draws the LAN as a topology — internet, router, and every machine — and groups services under the machine that hosts them. A runtime admin board edits all of it without a rebuild.
 
 ## What it does
 
