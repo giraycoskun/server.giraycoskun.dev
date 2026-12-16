@@ -14,7 +14,7 @@ COPY --from=build /app/package.json ./package.json
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/public ./public
 COPY --from=build /app/src/server ./src/server
-COPY --from=build /app/src/data/catalog.ts /app/src/data/catalog.json /app/src/data/hosted.json ./src/data/
+COPY --from=build /app/src/data/catalog.ts /app/src/data/catalog-shared.ts /app/src/data/catalog.json /app/src/data/hosted.json ./src/data/
 RUN mkdir /data && chown node:node /data && chmod 700 /data
 USER node
 EXPOSE 3000
