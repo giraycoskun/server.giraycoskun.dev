@@ -13,7 +13,7 @@ A dashboard for the home network, deployed on a single VPS at **vps.giraycoskun.
 - Social, CV, and website links sit above the network map on the first row, with Bash Commands and All services & projects on the second row. On phones the pills use shorter labels so both rows stay intact.
 - Settings, machines, services, projects, links, branding, and credentials live in one SQLite database on the VPS. Nothing is baked into the build.
 - Private entries require an administrator session, including on LAN and Tailscale. Anonymous visitors see machines that host a visible service or project plus the uplink gateways those entries route through; machine addresses stay admin-only.
-- Deployment is a two-container Docker stack for `vps.giraycoskun.dev`; the host installs nothing besides Docker.
+- Production runs through the Komodo stack (`compose.komodo.yaml`) behind Traefik; a standalone two-container Compose stack (`compose.yaml`) remains available for manual deployments.
 
 ## Architecture
 
@@ -100,7 +100,7 @@ Private data, local URLs, internal ports, categories, the private hostname, and 
 
 ## Deploying on the VPS
 
-Production runs only on the VPS at **vps.giraycoskun.dev**, as two containers on the host: the dashboard serves the app and API, and a bundled Nginx container terminates TLS in front of it. Nothing else is installed on the host.
+The production VPS deploys through Komodo and Traefik (see [VPS deployment](#vps-deployment)). The standalone two-container stack below remains available as a fallback: the dashboard serves the app and API, and a bundled Nginx container terminates TLS in front of it.
 
 ```bash
 cp env.example .env   # already points at https://vps.giraycoskun.dev
@@ -199,10 +199,12 @@ The tests cover anonymous field filtering, machine visibility and address privac
 | `src/server/app.ts` | Express routes, filtering, validation, sessions |
 | `src/server/store.ts` | SQLite schema, transactional saves, password hashes, sessions |
 | `src/server/index.ts` | Production/dev entrypoint |
-| `src/server/manage.ts` | Password and backup CLI |
+| `src/server/manage.ts` | Password, backup, and hosted seed CLI |
 | `src/server/app.test.ts` | API integration tests |
 | `src/data/catalog.json` | Legacy catalog used only by the import preview |
-| `Dockerfile`, `compose.yaml` | Portable image and single-instance Compose setup |
+| `src/data/hosted.json` | One-time hosted inventory imported by `manage.ts seed` |
+| `Dockerfile`, `compose.yaml` | Portable image and standalone Compose setup |
+| `compose.komodo.yaml` | Komodo stack deployed behind Traefik |
 | `nginx.conf` | Reverse-proxy template |
 | `.amp/services.yaml` | Orb services: Vite and the API |
 
