@@ -1,0 +1,239 @@
+{
+  "categories": [
+    "Homelab",
+    "VPS"
+  ],
+  "services": [
+    {
+      "id": 1,
+      "title": "Jellyfin",
+      "description": "Movies and TV",
+      "category": "Homelab",
+      "icon": "jellyfin.svg",
+      "visibility": "summary",
+      "externalUrl": "https://jellyfin.giraycoskun.dev/"
+    },
+    {
+      "id": 2,
+      "title": "Wanderer",
+      "description": "Trail maps and hiking routes",
+      "category": "Homelab",
+      "icon": "wanderer.svg",
+      "visibility": "public",
+      "externalUrl": "https://trails.giraycoskun.dev/"
+    },
+    {
+      "id": 3,
+      "title": "Grimmory",
+      "description": "Digital library",
+      "category": "Homelab",
+      "icon": "grimmory.png",
+      "visibility": "summary",
+      "externalUrl": "https://library.giraycoskun.dev/"
+    },
+    {
+      "id": 4,
+      "title": "audiobookshelf",
+      "description": "Audiobooks and podcasts",
+      "category": "Homelab",
+      "icon": "audiobookshelf.svg",
+      "visibility": "summary",
+      "externalUrl": "https://abs.giraycoskun.dev/"
+    },
+    {
+      "id": 5,
+      "title": "Homepage",
+      "description": "Private service dashboard",
+      "category": "Homelab",
+      "icon": "service-icon.svg",
+      "visibility": "private",
+      "externalUrl": "https://homepage.giraycoskun.dev/"
+    },
+    {
+      "id": 6,
+      "title": "Open",
+      "description": "chat Local AI chat",
+      "category": "Homelab",
+      "icon": "service-icon.svg",
+      "visibility": "private",
+      "externalUrl": "https://WebUI.giraycoskun.dev/"
+    },
+    {
+      "id": 7,
+      "title": "Ollama",
+      "description": "Local model API",
+      "category": "Homelab",
+      "icon": "ollama.png",
+      "visibility": "private",
+      "externalUrl": "https://ollama.giraycoskun.dev/"
+    },
+    {
+      "id": 8,
+      "title": "Radarr",
+      "description": "Movie management",
+      "category": "Homelab",
+      "icon": "service-icon.svg",
+      "visibility": "private",
+      "externalUrl": "https://radarr.giraycoskun.dev/"
+    },
+    {
+      "id": 9,
+      "title": "Sonarr",
+      "description": "TV series management",
+      "category": "Homelab",
+      "icon": "service-icon.svg",
+      "visibility": "private",
+      "externalUrl": "https://sonarr.giraycoskun.dev/"
+    },
+    {
+      "id": 10,
+      "title": "Grafana",
+      "description": "Monitoring dashboards",
+      "category": "Homelab",
+      "icon": "grafana.svg",
+      "visibility": "private"
+    },
+    {
+      "id": 11,
+      "title": "Prometheus",
+      "description": "Metrics collection",
+      "category": "Homelab",
+      "icon": "prometheus.png",
+      "visibility": "private"
+    },
+    {
+      "id": 12,
+      "title": "Seerr",
+      "description": "Media requests",
+      "category": "Homelab",
+      "icon": "seerr.png",
+      "visibility": "private"
+    },
+    {
+      "id": 13,
+      "title": "Wazuh",
+      "description": "Security monitoring",
+      "category": "Homelab",
+      "icon": "service-icon.svg",
+      "visibility": "private"
+    },
+    {
+      "id": 14,
+      "title": "Karakeep",
+      "description": "Bookmark archive",
+      "category": "VPS",
+      "icon": "karakeep.svg",
+      "visibility": "summary",
+      "externalUrl": "https://karakeep.vps.giraycoskun.dev/"
+    },
+    {
+      "id": 15,
+      "title": "Linkwarden",
+      "description": "Shared bookmarks",
+      "category": "VPS",
+      "icon": "linkwarden.png",
+      "visibility": "summary",
+      "externalUrl": "https://link.vps.giraycoskun.dev/"
+    },
+    {
+      "id": 16,
+      "title": "KitchenOwl",
+      "description": "Shopping lists and recipes",
+      "category": "VPS",
+      "icon": "kitchenowl.png",
+      "visibility": "summary",
+      "externalUrl": "https://kitchenowl.vps.giraycoskun.dev/"
+    },
+    {
+      "id": 17,
+      "title": "ChartDB",
+      "description": "Database diagrams",
+      "category": "VPS",
+      "icon": "service-icon.svg",
+      "visibility": "public",
+      "externalUrl": "https://chartdb.vps.giraycoskun.dev/"
+    },
+    {
+      "id": 18,
+      "title": "Uptime Kuma",
+      "description": "Service status",
+      "category": "VPS",
+      "icon": "uptime-kuma.svg",
+      "visibility": "public",
+      "externalUrl": "https://uptime.vps.giraycoskun.dev/status/services"
+    },
+    {
+      "id": 19,
+      "title": "Beszel",
+      "description": "Host monitoring",
+      "category": "VPS",
+      "icon": "service-icon.svg",
+      "visibility": "private",
+      "externalUrl": "https://beszel.vps.giraycoskun.dev/"
+    },
+    {
+      "id": 20,
+      "title": "FileBrowser",
+      "description": "File management",
+      "category": "VPS",
+      "icon": "service-icon.svg",
+      "visibility": "private",
+      "externalUrl": "https://files.vps.giraycoskun.dev/"
+    },
+    {
+      "id": 21,
+      "title": "ntfy",
+      "description": "Push notifications",
+      "category": "VPS",
+      "icon": "service-icon.svg",
+      "visibility": "private",
+      "externalUrl": "https://notify.vps.giraycoskun.dev/"
+    },
+    {
+      "id": 22,
+      "title": "Komodo",
+      "description": "Deployment management",
+      "category": "VPS",
+      "icon": "service-icon.svg",
+      "visibility": "private"
+    }
+  ],
+  "projects": [
+    {
+      "id": 1,
+      "title": "Hubblarr",
+      "description": "Media dashboard",
+      "category": "VPS",
+      "icon": "project-icon.svg",
+      "visibility": "public",
+      "externalUrl": "https://hubblarr.vps.giraycoskun.dev/"
+    },
+    {
+      "id": 2,
+      "title": "Swipeboxd",
+      "description": "Movie discovery",
+      "category": "VPS",
+      "icon": "project-icon.svg",
+      "visibility": "public",
+      "externalUrl": "https://swipeboxd.vps.giraycoskun.dev/"
+    },
+    {
+      "id": 3,
+      "title": "Server Dashboard",
+      "description": "Homelab and VPS directory",
+      "category": "VPS",
+      "icon": "project-icon.svg",
+      "visibility": "public",
+      "externalUrl": "https://vps.giraycoskun.dev/"
+    },
+    {
+      "id": 4,
+      "title": "webhook-server",
+      "description": "Deployment webhooks",
+      "category": "Homelab",
+      "icon": "fastapi.png",
+      "visibility": "private",
+      "externalUrl": "https://webhook.giraycoskun.dev/"
+    }
+  ]
+}

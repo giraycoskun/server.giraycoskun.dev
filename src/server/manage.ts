@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { configSchema } from "../data/catalog.ts";
 import { backup } from "node:sqlite";
 import { existsSync } from "node:fs";
 import { Store } from "./store.ts";
@@ -30,7 +32,13 @@ try {
     console.log(
       "Consistent SQLite backup created. Protect it: it includes authentication data.",
     );
-  } else throw new Error("Expected password or backup.");
+  } else if (process.argv[2] === "seed") {
+    const { config, revision } = store.read();
+    if (revision !== 1) throw new Error("Dashboard has already been edited.");
+    const hosted = JSON.parse(readFileSync(new URL("../data/hosted.json", import.meta.url), "utf8"));
+    if (!store.save(configSchema.parse({ ...config, ...hosted }), revision, "Import hosted catalog"))
+      throw new Error("Dashboard changed during import.");
+  } else throw new Error("Expected password, seed or backup.");
 } finally {
   store.close();
 }

@@ -1,0 +1,26 @@
+services:
+  dashboard:
+    build: .
+    init: true
+    restart: unless-stopped
+    environment:
+      PUBLIC_ORIGIN: https://vps.giraycoskun.dev
+      TRUSTED_PROXIES: 172.18.0.2/32
+      INSTANCE_NAME: Giray's Homelab & VPS
+    volumes:
+      - dashboard-data:/data
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [proxy]
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.dashboard.rule=Host(`vps.giraycoskun.dev`)"
+      - "traefik.http.routers.dashboard.entrypoints=websecure"
+      - "traefik.http.routers.dashboard.tls.certresolver=letsencrypt"
+      - "traefik.http.services.dashboard.loadbalancer.server.port=3000"
+
+networks:
+  proxy:
+    external: true
+volumes:
+  dashboard-data:
