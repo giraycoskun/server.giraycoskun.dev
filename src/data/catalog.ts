@@ -1,4 +1,37 @@
 import { z } from "zod";
+import {
+  DEFAULT_CATEGORIES,
+  MACHINE_KINDS,
+  NETWORK_KINDS,
+  NETWORK_LINK_KINDS,
+} from "./catalog-shared.ts";
+import type { DashboardConfig } from "./catalog-shared.ts";
+
+export {
+  DEFAULT_CATEGORIES,
+  MACHINE_KIND_LABELS,
+  MACHINE_KINDS,
+  NETWORK_KIND_LABELS,
+  NETWORK_KINDS,
+  NETWORK_LINK_KINDS,
+  NETWORK_LINK_LABELS,
+  configCategories,
+  configMachines,
+  configNetworks,
+  machineKindLabel,
+  networkKindLabel,
+} from "./catalog-shared.ts";
+export type {
+  CatalogEntry,
+  ConfigRecord,
+  DashboardConfig,
+  DashboardData,
+  Machine,
+  MachineKind,
+  Network,
+  NetworkKind,
+  NetworkLinkKind,
+} from "./catalog-shared.ts";
 
 const text = (max: number) => z.string().trim().max(max);
 const icon = text(100).regex(/^[\w-]+\.(svg|png)$/);
@@ -19,57 +52,12 @@ const hostname = text(253).refine((value) => {
   } catch { return false; }
 }, "Use a hostname or IP without a scheme, port, or path.");
 
-export const MACHINE_KINDS = [
-  "server",
-  "desktop",
-  "laptop",
-  "nas",
-  "phone",
-  "tablet",
-  "tv",
-  "router",
-  "gateway",
-  "iot",
-  "printer",
-  "other",
-] as const;
-
-export const MACHINE_KIND_LABELS: Record<(typeof MACHINE_KINDS)[number], string> = {
-  server: "Server",
-  desktop: "Desktop",
-  laptop: "Laptop",
-  nas: "NAS",
-  phone: "Phone",
-  tablet: "Tablet",
-  tv: "TV",
-  router: "Router",
-  gateway: "Gateway",
-  iot: "IoT device",
-  printer: "Printer",
-  other: "Device",
-};
-
-export const NETWORK_LINK_KINDS = [
-  "lan",
-  "wifi",
-  "tailscale",
-  "wireguard",
-  "tunnel",
-] as const;
-
-export type NetworkLinkKind = (typeof NETWORK_LINK_KINDS)[number];
-
-export const NETWORK_LINK_LABELS: Record<NetworkLinkKind, string> = {
-  lan: "LAN",
-  wifi: "Wi-Fi",
-  tailscale: "Tailscale",
-  wireguard: "WireGuard",
-  tunnel: "Tunnel",
-};
-
-export function machineKindLabel(kind: (typeof MACHINE_KINDS)[number]) {
-  return MACHINE_KIND_LABELS[kind] ?? "Device";
-}
+export const networkSchema = z.object({
+  id: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  name: text(80).min(1),
+  kind: z.enum(NETWORK_KINDS).default("generic"),
+  description: text(300).optional(),
+}).strict();
 
 export const machineSchema = z.object({
   id: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
@@ -78,6 +66,16 @@ export const machineSchema = z.object({
   description: text(300).optional(),
   // Hidden from anonymous responses; shown to signed-in administrators.
   host: text(253).optional(),
+  // Machines assigned to the same network are drawn inside one dashed square
+  // on the topology map. A machine may belong to several networks.
+  networkIds: z
+    .array(z.number().int().positive().max(Number.MAX_SAFE_INTEGER))
+    .max(30)
+    .refine(
+      (ids) => new Set(ids).size === ids.length,
+      "Network assignments must be unique.",
+    )
+    .default([]),
   // Uplink is the central gateway when omitted, or another machine to model
   // an intermediate gateway / tunnel hop.
   uplinkId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
@@ -135,6 +133,7 @@ export const configSchema = z.object({
     )
     .default(["Media", "Network", "Home", "Development", "Productivity"]),
   machines: z.array(machineSchema).max(60).default([]),
+  networks: z.array(networkSchema).max(30).default([]),
   services: entries,
   projects: entries,
   links: z.array(z.object({
@@ -143,6 +142,16 @@ export const configSchema = z.object({
     icon: z.enum(["github", "linkedin", "file", "link"]),
   }).strict()).max(20),
 }).strict().superRefine((config, ctx) => {
+  const networkIds = new Set<number>();
+  for (const [index, network] of config.networks.entries()) {
+    if (networkIds.has(network.id))
+      ctx.addIssue({
+        code: "custom",
+        path: ["networks", index, "id"],
+        message: "Network IDs must be unique.",
+      });
+    networkIds.add(network.id);
+  }
   const ids = new Set<number>();
   for (const [index, machine] of config.machines.entries()) {
     if (ids.has(machine.id))
@@ -152,6 +161,12 @@ export const configSchema = z.object({
         message: "Machine IDs must be unique.",
       });
     ids.add(machine.id);
+    if (machine.networkIds.some((id) => !networkIds.has(id)))
+      ctx.addIssue({
+        code: "custom",
+        path: ["machines", index, "networkIds"],
+        message: "Select existing networks.",
+      });
     if (machine.uplinkId !== undefined) {
       if (machine.uplinkId === machine.id)
         ctx.addIssue({
@@ -203,13 +218,6 @@ export const configSchema = z.object({
 });
 
 export const exportSchema = z.object({ schemaVersion: z.literal(1), config: configSchema }).strict();
-export type CatalogEntry = z.infer<typeof entrySchema>;
-export type DashboardConfig = z.infer<typeof configSchema>;
-export type ConfigRecord = { instanceId: string; revision: number; config: DashboardConfig };
-export type DashboardData = ConfigRecord & { authenticated: boolean };
-
-export const DEFAULT_CATEGORIES = ["docker", "systemd"];
-
 // Configs that still carry the original generic category defaults predate
 // the deployment-label model; expose the new deployment defaults in place.
 const LEGACY_DEFAULT_CATEGORIES = [
@@ -232,18 +240,31 @@ export function migrateCategories(config: DashboardConfig): DashboardConfig {
   return config;
 }
 
-export type Machine = z.infer<typeof machineSchema>;
-export type MachineKind = (typeof MACHINE_KINDS)[number];
-
-// Stored configs predating the categories field are read without schema
-// validation, so fall back to the initial set at the edges.
-export function configCategories(config: DashboardConfig): string[] {
-  return Array.isArray(config.categories) ? config.categories : [...DEFAULT_CATEGORIES];
-}
-
-// Configs saved before the home-network model have no machines field.
-export function configMachines(config: DashboardConfig): Machine[] {
-  return Array.isArray(config.machines) ? config.machines : [];
+// Earlier builds stored one networkId per machine; promote it to the
+// multi-network list.
+export function migrateNetworks(config: DashboardConfig): DashboardConfig {
+  const machines = config.machines;
+  if (!Array.isArray(machines)) return config;
+  let changed = false;
+  const next = machines.map((machine) => {
+    if (!machine || typeof machine !== "object") return machine;
+    const record = machine as unknown as Record<string, unknown>;
+    const legacy = record.networkId;
+    const current = record.networkIds;
+    if (legacy === undefined && Array.isArray(current)) return machine;
+    changed = true;
+    const rest = { ...record };
+    delete rest.networkId;
+    const ids = Array.isArray(current)
+      ? current.filter((id): id is number => typeof id === "number")
+      : typeof legacy === "number"
+        ? [legacy]
+        : [];
+    return { ...rest, networkIds: [...new Set(ids)] };
+  });
+  return changed
+    ? { ...config, machines: next as DashboardConfig["machines"] }
+    : config;
 }
 
 export function emptyConfig(name = "localhost"): DashboardConfig {

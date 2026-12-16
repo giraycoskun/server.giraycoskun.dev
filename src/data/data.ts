@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { configMachines } from "./catalog.ts";
-import type { DashboardData, DashboardConfig, CatalogEntry } from "./catalog.ts";
+import { configMachines, configNetworks } from "./catalog-shared.ts";
+import type { DashboardData, DashboardConfig, CatalogEntry } from "./catalog-shared.ts";
 
 export class ApiError extends Error {
   status: number;
@@ -103,6 +103,7 @@ export function getAppData(config?: DashboardConfig) {
   const services = config?.services.map(resolveEntry) ?? [];
   return {
     machines: config ? configMachines(config) : [],
+    networks: config ? configNetworks(config) : [],
     remoteServices: services.filter((service) => service.externalUrl),
     localServices: services.filter((service) => !service.externalUrl),
     projects: config?.projects.map(resolveEntry) ?? [],

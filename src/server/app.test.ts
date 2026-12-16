@@ -689,6 +689,10 @@ test("missing assets 404 instead of the SPA shell; real assets cache immutably",
   const asset = await app.request("/assets/app.js");
   assert.equal(asset.status, 200);
   assert.match(asset.headers.get("cache-control")!, /immutable/);
+  writeFileSync(join(app.dir, "server.svg"), "<svg />");
+  const image = await app.request("/server.svg");
+  assert.equal(image.status, 200);
+  assert.match(image.headers.get("cache-control")!, /max-age=604800/);
   const deepLink = await app.request("/some/unknown/page", {
     headers: { Accept: "text/html" },
   });
@@ -762,6 +766,7 @@ test("machines appear when they host visible services or projects and addresses 
       kind: "server",
       description: "Runs the media stack",
       host: "192.168.1.20",
+      networkIds: [1, 2],
       uplinkId: 2,
       link: "tailscale",
     },
@@ -770,9 +775,16 @@ test("machines appear when they host visible services or projects and addresses 
       name: "private-desktop",
       kind: "desktop",
       host: "192.168.1.30",
+      networkIds: [3],
       link: "lan",
     },
-    { id: 3, name: "docs-node", kind: "server", link: "lan" },
+    { id: 3, name: "docs-node", kind: "server", networkIds: [1], link: "lan" },
+  ];
+  record.config.networks = [
+    { id: 1, name: "media-net", kind: "router", description: "Media group" },
+    { id: 2, name: "shared-net", kind: "tailscale" },
+    { id: 3, name: "office-net", kind: "warp" },
+    { id: 4, name: "empty-net", kind: "generic" },
   ];
   record.config.services = [
     {
@@ -830,8 +842,9 @@ test("machines appear when they host visible services or projects and addresses 
       name: "media-server",
       kind: "server",
       description: "Runs the media stack",
-      uplinkId: 2,
       link: "tailscale",
+      uplinkId: 2,
+      networkIds: [1, 2],
     },
     {
       id: 2,
@@ -844,15 +857,23 @@ test("machines appear when they host visible services or projects and addresses 
       name: "docs-node",
       kind: "server",
       link: "lan",
+      networkIds: [1],
     },
+  ]);
+  // Only networks grouping a visible machine are published; the network of
+  // the ancestor-only gateway and an empty network stay admin-only.
+  assert.deepEqual(anonymous.config.networks, [
+    { id: 1, name: "media-net", kind: "router", description: "Media group" },
+    { id: 2, name: "shared-net", kind: "tailscale" },
   ]);
   assert.equal(anonymous.config.services[0].machineId, 1);
   assert.equal(anonymous.config.projects[0].machineId, 3);
   assert.equal("host" in anonymous.config.machines[1], false);
   assert.equal("description" in anonymous.config.machines[1], false);
+  assert.equal("networkIds" in anonymous.config.machines[1], false);
   assert.doesNotMatch(
     JSON.stringify(anonymous),
-    /192\.168\.|private-on-desktop/,
+    /192\.168\.|private-on-desktop|office-net|empty-net/,
   );
 
   const signedIn: DashboardData = await (
@@ -865,11 +886,21 @@ test("machines appear when they host visible services or projects and addresses 
   assert.equal(signedIn.config.machines[0].host, "192.168.1.20");
   assert.equal(signedIn.config.machines[0].uplinkId, 2);
   assert.equal(signedIn.config.machines[0].link, "tailscale");
+  assert.deepEqual(signedIn.config.machines[0].networkIds, [1, 2]);
+  assert.deepEqual(signedIn.config.machines[1].networkIds, [3]);
+  assert.deepEqual(signedIn.config.networks, [
+    { id: 1, name: "media-net", kind: "router", description: "Media group" },
+    { id: 2, name: "shared-net", kind: "tailscale" },
+    { id: 3, name: "office-net", kind: "warp" },
+    { id: 4, name: "empty-net", kind: "generic" },
+  ]);
   assert.equal(signedIn.config.services.length, 2);
 
-  // A stored config from before the machine model is normalized on read.
+  // A stored config from before the machine and network models is normalized
+  // on read.
   const legacy = JSON.parse(JSON.stringify(emptyConfig("legacy")));
   delete legacy.machines;
+  delete legacy.networks;
   app.store.db
     .prepare("UPDATE config SET content = ? WHERE id = 1")
     .run(JSON.stringify(legacy));
@@ -877,10 +908,35 @@ test("machines appear when they host visible services or projects and addresses 
     await app.request("/api/admin/config", { headers: { Cookie: cookie } })
   ).json();
   assert.deepEqual(adminConfig.config.machines, []);
+  assert.deepEqual(adminConfig.config.networks, []);
   const legacyDashboard: DashboardData = await (
     await app.request("/api/dashboard")
   ).json();
   assert.deepEqual(legacyDashboard.config.machines, []);
+  assert.deepEqual(legacyDashboard.config.networks, []);
+
+  // Configs from the single-network model promote networkId to networkIds.
+  const singleNetwork = JSON.parse(
+    JSON.stringify(emptyConfig("legacy-networks")),
+  );
+  singleNetwork.networks = [{ id: 1, name: "old-net" }];
+  singleNetwork.machines = [
+    { id: 1, name: "old-machine", kind: "server", link: "lan", networkId: 1 },
+  ];
+  app.store.db
+    .prepare("UPDATE config SET content = ? WHERE id = 1")
+    .run(JSON.stringify(singleNetwork));
+  const migrated: ConfigRecord = await (
+    await app.request("/api/admin/config", { headers: { Cookie: cookie } })
+  ).json();
+  assert.deepEqual(migrated.config.machines[0].networkIds, [1]);
+  assert.equal("networkId" in migrated.config.machines[0], false);
+  assert.equal(migrated.config.networks[0].kind, "generic");
+  const migratedDashboard: DashboardData = await (
+    await app.request("/api/dashboard", { headers: { Cookie: cookie } })
+  ).json();
+  assert.deepEqual(migratedDashboard.config.machines[0].networkIds, [1]);
+  assert.equal("networkId" in migratedDashboard.config.machines[0], false);
 });
 
 test("machine references and IDs are validated before saving", async (t) => {
@@ -888,14 +944,25 @@ test("machine references and IDs are validated before saving", async (t) => {
   const cookie = await app.login();
   const record = await app.read(cookie);
   const config = structuredClone(record.config);
+  config.networks = [
+    { id: 1, name: "lan", kind: "router" },
+    { id: 2, name: "shared", kind: "tailscale" },
+  ];
   config.machines = [
-    { id: 1, name: "media-server", kind: "server", link: "lan" },
+    {
+      id: 1,
+      name: "media-server",
+      kind: "server",
+      link: "lan",
+      networkIds: [1, 2],
+    },
     {
       id: 2,
       name: "desktop",
       kind: "desktop",
       link: "tailscale",
       uplinkId: 1,
+      networkIds: [],
     },
   ];
   config.services = [
@@ -952,6 +1019,25 @@ test("machine references and IDs are validated before saving", async (t) => {
     {
       ...config,
       projects: [{ ...config.projects[0], machineId: 99 }],
+    },
+    {
+      ...config,
+      machines: [{ ...gateway, networkIds: [99] }, desktop],
+    },
+    {
+      ...config,
+      machines: [{ ...gateway, networkIds: [1, 1] }, desktop],
+    },
+    {
+      ...config,
+      networks: [
+        { id: 1, name: "lan" },
+        { id: 1, name: "duplicate" },
+      ],
+    },
+    {
+      ...config,
+      networks: [{ id: 1, name: "   " }],
     },
   ];
   for (const candidate of invalid) {

@@ -1,4 +1,4 @@
-import type { MachineKind } from "../data/catalog.ts";
+import type { MachineKind } from "../data/catalog-shared.ts";
 
 // Circular map nodes use border and glow only, over a dark disc.
 export const MACHINE_RINGS: Record<MachineKind, string> = {

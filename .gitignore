@@ -15,7 +15,7 @@ dist-external
 *.local
 .env
 *.service
-data/
+/data/
 *.sqlite*
 .amp/portals/
 

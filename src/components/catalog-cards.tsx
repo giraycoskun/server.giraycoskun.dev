@@ -1,5 +1,5 @@
 import { BookOpen, ExternalLink, Github } from "lucide-react";
-import type { CatalogEntry, Machine } from "../data/catalog.ts";
+import type { CatalogEntry, Machine } from "../data/catalog-shared.ts";
 import { getStatusColorClasses, getStatusLabel } from "../util/check.tsx";
 import { AccessLinks, CatalogIcon } from "./access-links.tsx";
 

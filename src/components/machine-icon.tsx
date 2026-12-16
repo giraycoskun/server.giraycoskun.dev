@@ -13,7 +13,7 @@ import {
   Tv,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import type { MachineKind } from "../data/catalog.ts";
+import type { MachineKind } from "../data/catalog-shared.ts";
 
 const ICONS: Record<MachineKind, LucideIcon> = {
   server: Server,

@@ -39,6 +39,8 @@ export function CatalogIcon({
     <img
       src={`/${icon}`}
       alt=""
+      loading="lazy"
+      decoding="async"
       className={className}
       onError={({ currentTarget }) => {
         if (!currentTarget.src.endsWith(fallback)) currentTarget.src = fallback;

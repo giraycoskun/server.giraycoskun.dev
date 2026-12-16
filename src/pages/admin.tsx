@@ -14,23 +14,29 @@ import {
 import { api, ApiError, notifyDashboardUpdated } from "../data/data.ts";
 import {
   MACHINE_KINDS,
+  NETWORK_KINDS,
+  NETWORK_KIND_LABELS,
   NETWORK_LINK_KINDS,
   NETWORK_LINK_LABELS,
   machineKindLabel,
-} from "../data/catalog.ts";
+  networkKindLabel,
+} from "../data/catalog-shared.ts";
 import type {
   CatalogEntry,
   ConfigRecord,
   DashboardConfig,
   Machine,
-} from "../data/catalog.ts";
+  Network,
+} from "../data/catalog-shared.ts";
 import { MachineIcon } from "../components/machine-icon.tsx";
+import { NetworkKindIcon } from "../components/network-icon.tsx";
 import type { NetworkInfo } from "../data/network-addresses.ts";
 import "./admin.css";
 
 type Tab =
   | "General"
   | "Machines"
+  | "Networks"
   | "Services"
   | "Projects"
   | "Links"
@@ -198,6 +204,7 @@ function MachineAttachList({
 
 function MachineManager({
   machines,
+  networks,
   services,
   projects,
   gatewayName,
@@ -206,6 +213,7 @@ function MachineManager({
   onChangeProjects,
 }: {
   machines: Machine[];
+  networks: Network[];
   services: CatalogEntry[];
   projects: CatalogEntry[];
   gatewayName: string;
@@ -232,6 +240,22 @@ function MachineManager({
     services.filter((service) => service.machineId === id).length;
   const attachedProjectCount = (id: number) =>
     projects.filter((project) => project.machineId === id).length;
+  const networkNames = (ids: number[]) =>
+    networks
+      .filter((network) => ids.includes(network.id))
+      .map((network) => network.name)
+      .join(", ");
+  const toggleNetwork = (networkId: number, attached: boolean) => {
+    if (!machine) return;
+    const current = new Set(machine.networkIds ?? []);
+    if (attached) current.add(networkId);
+    else current.delete(networkId);
+    update({
+      networkIds: networks
+        .filter((network) => current.has(network.id))
+        .map((network) => network.id),
+    });
+  };
   // A machine cannot be routed through its own downstream machines without
   // creating a loop, so hide those choices in the uplink picker.
   const descendantIds = new Set<number>();
@@ -283,7 +307,13 @@ function MachineManager({
             const id = Math.max(0, ...machines.map((item) => item.id)) + 1;
             onChange([
               ...machines,
-              { id, name: "New machine", kind: "server", link: "lan" },
+              {
+                id,
+                name: "New machine",
+                kind: "server",
+                link: "lan",
+                networkIds: [],
+              },
             ]);
             setSelected(id);
           }}
@@ -324,6 +354,9 @@ function MachineManager({
                           ? "project"
                           : "projects"
                       }`}
+                    {item.networkIds?.length
+                      ? ` · ${networkNames(item.networkIds)}`
+                      : ""}
                   </small>
                   {(item.uplinkId !== undefined ||
                     (item.link ?? "lan") !== "lan") && (
@@ -446,6 +479,33 @@ function MachineManager({
                 </select>
               </Field>
             </div>
+            <div>
+              <h3>Networks on this machine</h3>
+              <p>
+                Ticked networks connect {machine.name} to their squares on the
+                topology map. A machine can belong to more than one network.
+              </p>
+              <div className="admin-machine-services">
+                {networks.length ? (
+                  networks.map((network) => (
+                    <label className="admin-check" key={network.id}>
+                      <input
+                        type="checkbox"
+                        checked={(machine.networkIds ?? []).includes(network.id)}
+                        onChange={(e) =>
+                          toggleNetwork(network.id, e.target.checked)
+                        }
+                      />
+                      <span>{network.name}</span>
+                    </label>
+                  ))
+                ) : (
+                  <p className="admin-empty">
+                    No networks yet. Add one in the Networks tab first.
+                  </p>
+                )}
+              </div>
+            </div>
             <Field label="Description">
               <textarea
                 maxLength={300}
@@ -512,6 +572,200 @@ function MachineManager({
           machines.length > 0 && (
             <p className="admin-empty">
               Select a machine to edit its details or attach services.
+            </p>
+          )
+        )}
+      </div>
+    </>
+  );
+}
+
+function NetworkManager({
+  networks,
+  machines,
+  onChange,
+  onChangeMachines,
+}: {
+  networks: Network[];
+  machines: Machine[];
+  onChange: (networks: Network[]) => void;
+  onChangeMachines: (machines: Machine[]) => void;
+}) {
+  const [selected, setSelected] = useState<number | undefined>(
+    () => networks[0]?.id,
+  );
+  const network = networks.find((item) => item.id === selected);
+  const update = (patch: Partial<Network>) =>
+    onChange(
+      networks.map((item) =>
+        item.id === selected ? { ...item, ...patch } : item,
+      ),
+    );
+  const move = (index: number, delta: number) => {
+    const next = [...networks];
+    [next[index], next[index + delta]] = [next[index + delta], next[index]];
+    onChange(next);
+  };
+  const assignedCount = (id: number) =>
+    machines.filter((machine) => (machine.networkIds ?? []).includes(id))
+      .length;
+  return (
+    <>
+      <div className="admin-section-heading">
+        <div>
+          <h2>Network groups</h2>
+          <p>
+            Group machines into networks. Each network appears on the topology
+            map as a dashed square connected to its assigned machines. A
+            machine may belong to several networks.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            const id = Math.max(0, ...networks.map((item) => item.id)) + 1;
+            onChange([
+              ...networks,
+              { id, name: "New network", kind: "generic" },
+            ]);
+            setSelected(id);
+          }}
+        >
+          <Plus size={16} /> Add network
+        </button>
+      </div>
+      <div className="admin-catalog">
+        <div className="admin-entry-list">
+          {!networks.length && (
+            <p className="admin-empty">
+              No networks yet. Add one, then assign machines to it from the
+              Machines tab.
+            </p>
+          )}
+          {networks.map((item, index) => (
+            <div
+              className={`admin-entry ${selected === item.id ? "selected" : ""}`}
+              key={item.id}
+            >
+              <button
+                type="button"
+                className="admin-entry-select"
+                aria-pressed={selected === item.id}
+                onClick={() => setSelected(item.id)}
+              >
+                <span className="admin-machine-glyph">
+                  <NetworkKindIcon
+                    kind={item.kind ?? "generic"}
+                    className="h-5 w-5"
+                  />
+                </span>
+                <span>
+                  {item.name}
+                  <small>
+                    {assignedCount(item.id)}{" "}
+                    {assignedCount(item.id) === 1 ? "machine" : "machines"} ·{" "}
+                    {networkKindLabel(item.kind ?? "generic")}
+                  </small>
+                </span>
+              </button>
+              <div className="admin-order">
+                <button
+                  type="button"
+                  aria-label={`Move ${item.name} up`}
+                  disabled={index === 0}
+                  onClick={() => move(index, -1)}
+                >
+                  <ArrowUp size={14} />
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Move ${item.name} down`}
+                  disabled={index === networks.length - 1}
+                  onClick={() => move(index, 1)}
+                >
+                  <ArrowDown size={14} />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+        {network ? (
+          <section className="admin-editor" aria-label={`Edit ${network.name}`}>
+            <div className="admin-section-heading">
+              <h3>Edit network</h3>
+              <span className="admin-tag">ID {network.id}</span>
+            </div>
+            <Field label="Name">
+              <input
+                required
+                maxLength={80}
+                value={network.name}
+                onChange={(e) => update({ name: e.target.value })}
+              />
+            </Field>
+            <Field
+              label="Icon"
+              hint="Shown on this network's square in the topology map."
+            >
+              <select
+                value={network.kind ?? "generic"}
+                onChange={(e) =>
+                  update({ kind: e.target.value as Network["kind"] })
+                }
+              >
+                {NETWORK_KINDS.map((kind) => (
+                  <option key={kind} value={kind}>
+                    {NETWORK_KIND_LABELS[kind]}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Description">
+              <textarea
+                maxLength={300}
+                value={network.description ?? ""}
+                onChange={(e) =>
+                  update({ description: e.target.value || undefined })
+                }
+                placeholder="What does this network group?"
+              />
+            </Field>
+            <button
+              type="button"
+              className="danger"
+              onClick={() => {
+                if (
+                  window.confirm(
+                    `Delete ${network.name}? Its machines stay on the dashboard without this network. This takes effect when you save.`,
+                  )
+                ) {
+                  onChange(
+                    networks.filter((item) => item.id !== network.id),
+                  );
+                  onChangeMachines(
+                    machines.map((machine) =>
+                      (machine.networkIds ?? []).includes(network.id)
+                        ? {
+                            ...machine,
+                            networkIds: (machine.networkIds ?? []).filter(
+                              (id) => id !== network.id,
+                            ),
+                          }
+                        : machine,
+                    ),
+                  );
+                  setSelected(undefined);
+                }
+              }}
+            >
+              <Trash2 size={15} />
+              Delete network
+            </button>
+          </section>
+        ) : (
+          networks.length > 0 && (
+            <p className="admin-empty">
+              Select a network to edit its details.
             </p>
           )
         )}
@@ -1057,6 +1311,7 @@ export default function AdminPage() {
             [
               "General",
               "Machines",
+              "Networks",
               "Services",
               "Projects",
               "Links",
@@ -1076,6 +1331,9 @@ export default function AdminPage() {
               {item}
               {item === "Machines" && (
                 <span>{draft.machines?.length ?? 0}</span>
+              )}
+              {item === "Networks" && (
+                <span>{draft.networks?.length ?? 0}</span>
               )}
               {item === "Services" && <span>{draft.services.length}</span>}
               {item === "Projects" && <span>{draft.projects.length}</span>}
@@ -1202,12 +1460,41 @@ export default function AdminPage() {
             {tab === "Machines" && (
               <MachineManager
                 machines={draft.machines ?? []}
+                networks={draft.networks ?? []}
                 services={draft.services}
                 projects={draft.projects}
                 gatewayName={settings.name}
-                onChange={(machines) => setDraft({ ...draft, machines })}
-                onChangeServices={(services) => setDraft({ ...draft, services })}
-                onChangeProjects={(projects) => setDraft({ ...draft, projects })}
+                onChange={(machines) =>
+                  setDraft((current) =>
+                    current ? { ...current, machines } : current,
+                  )
+                }
+                onChangeServices={(services) =>
+                  setDraft((current) =>
+                    current ? { ...current, services } : current,
+                  )
+                }
+                onChangeProjects={(projects) =>
+                  setDraft((current) =>
+                    current ? { ...current, projects } : current,
+                  )
+                }
+              />
+            )}
+            {tab === "Networks" && (
+              <NetworkManager
+                networks={draft.networks ?? []}
+                machines={draft.machines ?? []}
+                onChange={(networks) =>
+                  setDraft((current) =>
+                    current ? { ...current, networks } : current,
+                  )
+                }
+                onChangeMachines={(machines) =>
+                  setDraft((current) =>
+                    current ? { ...current, machines } : current,
+                  )
+                }
               />
             )}
             {(tab === "Services" || tab === "Projects") && (
@@ -1484,14 +1771,15 @@ export default function AdminPage() {
                   <section className="admin-import" aria-label="Import preview">
                     <h3>Review replacement</h3>
                     <p>
-                      This replaces all settings, links, machines, services,
-                      and projects on{" "}
+                      This replaces all settings, links, machines, networks,
+                      services, and projects on{" "}
                       <strong>{record.config.settings.name}</strong>. The
                       instance ID and administrator stay unchanged.
                     </p>
                     <p>
                       Name: <strong>{preview.settings.name}</strong> ·{" "}
                       {preview.machines?.length ?? 0} machines ·{" "}
+                      {preview.networks?.length ?? 0} networks ·{" "}
                       {preview.services.length} services ·{" "}
                       {preview.projects.length} projects ·{" "}
                       {preview.links.length} public links

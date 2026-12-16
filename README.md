@@ -10,6 +10,7 @@ A dashboard for the home network, deployed on a single VPS at **[vps.giraycoskun
 - **`/machine/:id`** shows a machine's hosted services and projects, its link type and uplink, and links to open each entry. **`/catalog`** lists all services and projects grouped by machine.
 - **Admin → Machines** adds, removes, and reorders machines, attaches services and projects, and sets each machine's uplink. Each machine has a kind (server, desktop, laptop, NAS, gateway, and so on), an optional description, and an optional LAN address that stays admin-only.
 - Machines can connect directly to the central gateway or use another machine as their uplink, with a link type of LAN, Wi-Fi, Tailscale, WireGuard, or Tunnel. This models intermediate gateways and remote links on the map.
+- **Admin → Networks** groups machines into named networks. Assign a machine to one or more networks from its editor in **Machines**; each network appears on the topology map as a dashed square connected by lines to all of its machines. Networks can use a generic, local router, Tailscale, or WARP / WireGuard icon.
 - Saving the admin board updates open dashboard tabs immediately, so added, removed, or re-linked nodes appear without a reload.
 - Services and projects are grouped under their machine on the catalog and machine pages; anything unattached appears under **Unassigned**. Projects come before services on the landing, catalog, and machine pages. Each landing section has machine-category tabs (All on top, then hosting machines plus Unassigned), and service cards show both their hosting machine and their deployment label (Docker, systemd, and so on).
 - Social, CV, and website links sit above the network map on the first row, with Bash Commands and All services & projects on the second row. On phones the pills use shorter labels so both rows stay intact.
@@ -66,7 +67,8 @@ Nothing is written until you confirm **Replace and save**. Review the preview be
 | Section | What it changes |
 | --- | --- |
 | General | Dashboard name, browser title, description, owner byline, logo, favicon |
-| Machines | Add, edit, delete, and reorder LAN machines, attach services and projects, and set each machine's uplink and link type |
+| Machines | Add, edit, delete, and reorder LAN machines, assign each to one or more networks, attach services and projects, and set each machine's uplink and link type |
+| Networks | Add, edit, delete, and reorder network groups with per-network icons; each appears as a dashed square connected to its machines on the topology map |
 | Services / Projects | Add, edit, delete, reorder, enable/disable, URLs, port, icon, category, hosting machine, visibility |
 | Links | Public social/useful links and their order |
 | Access | Private service hostname, network display, browser reachability checks |
@@ -208,7 +210,7 @@ The tests cover anonymous field filtering, machine visibility and address privac
 | `Dockerfile`, `compose.yaml` | Portable image and standalone Compose setup |
 | `compose.komodo.yaml` | Komodo stack deployed behind Traefik |
 | `nginx.conf` | Reverse-proxy template |
-| `.amp/services.yaml` | Orb services: Vite and the API |
+| `.amp/services.yaml` | Orb services: production Vite preview and the API |
 
 ## Security notes
 

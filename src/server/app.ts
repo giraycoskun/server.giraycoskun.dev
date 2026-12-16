@@ -1,9 +1,10 @@
 import express from "express";
 import type { Request, Response, NextFunction } from "express";
+import compression from "compression";
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { z, ZodError } from "zod";
-import { configSchema, exportSchema, configCategories, configMachines } from "../data/catalog.ts";
+import { configSchema, exportSchema, configCategories, configMachines, configNetworks } from "../data/catalog.ts";
 import type { DashboardConfig, CatalogEntry, Machine } from "../data/catalog.ts";
 import { Store } from "./store.ts";
 import { getNetworkInfo } from "./network-info.ts";
@@ -34,6 +35,7 @@ export function createApp(
     path: "/",
   };
   app.disable("x-powered-by");
+  app.use(compression());
   if (options.trustProxy)
     app.set(
       "trust proxy",
@@ -234,6 +236,7 @@ export function createApp(
     const services = filter(record.config.services);
     const projects = filter(record.config.projects);
     const machines = configMachines(record.config);
+    const networks = configNetworks(record.config);
     // Anonymous viewers see machines hosting a visible service or project and
     // the uplink gateways those machines route through, so the topology stays
     // connected. Hosts stay admin-only, and ancestor-only gateways expose no
@@ -248,6 +251,16 @@ export function createApp(
               projects.some((project) => project.machineId === machine.id),
           )
           .map((machine) => machine.id),
+      );
+      // Networks are published only when they group a machine that hosts a
+      // visible entry. Ancestor-only gateways never reveal their membership.
+      const networkIds = new Set(networks.map((network) => network.id));
+      const visibleNetworkIds = new Set(
+        items.flatMap((machine) =>
+          serving.has(machine.id)
+            ? machine.networkIds.filter((id) => networkIds.has(id))
+            : [],
+        ),
       );
       const included = new Set(serving);
       for (const id of serving) {
@@ -264,19 +277,35 @@ export function createApp(
           current = parent;
         }
       }
-      return items
-        .filter((machine) => included.has(machine.id))
-        .map(({ id, name, kind, description, uplinkId, link }) => ({
-          id,
-          name,
-          kind,
-          ...(serving.has(id) ? { description } : {}),
-          link,
-          ...(uplinkId !== undefined && included.has(uplinkId)
-            ? { uplinkId }
-            : {}),
-        }));
+      return {
+        machines: items
+          .filter((machine) => included.has(machine.id))
+          .map(({ id, name, kind, description, uplinkId, link, networkIds }) => {
+            const visibleForMachine = serving.has(id)
+              ? networkIds.filter((networkId) =>
+                  visibleNetworkIds.has(networkId),
+                )
+              : [];
+            return {
+              id,
+              name,
+              kind,
+              ...(serving.has(id) ? { description } : {}),
+              link,
+              ...(visibleForMachine.length
+                ? { networkIds: visibleForMachine }
+                : {}),
+              ...(uplinkId !== undefined && included.has(uplinkId)
+                ? { uplinkId }
+                : {}),
+            };
+          }),
+        networks: networks.filter((network) =>
+          visibleNetworkIds.has(network.id),
+        ),
+      };
     };
+    const publicView = admin ? undefined : publicMachines(machines);
     res.json({
       ...record,
       authenticated: admin,
@@ -289,20 +318,25 @@ export function createApp(
           privateHost: admin ? record.config.settings.privateHost : "",
           showNetwork: admin && record.config.settings.showNetwork,
         },
-        machines: admin ? machines : publicMachines(machines),
+        machines: admin ? machines : publicView!.machines,
+        networks: admin ? networks : publicView!.networks,
         services,
         projects,
       },
     });
   });
   app.use("/api/admin", requireAdmin);
-  // Older stored configs predate machines; normalize so the admin draft always
-  // has the complete shape it edits.
+  // Older stored configs predate machines and networks; normalize so the
+  // admin draft always has the complete shape it edits.
   const adminRecord = () => {
     const record = store.read();
     return {
       ...record,
-      config: { ...record.config, machines: configMachines(record.config) },
+      config: {
+        ...record.config,
+        machines: configMachines(record.config),
+        networks: configNetworks(record.config),
+      },
     };
   };
   app.get("/api/admin/config", (_req, res) => res.json(adminRecord()));
@@ -398,6 +432,14 @@ export function createApp(
       express.static(resolve(options.staticDir), {
         index: false,
         dotfiles: "deny",
+        setHeaders(res, filePath) {
+          if (filePath.endsWith(".html")) {
+            res.setHeader("Cache-Control", "no-cache");
+            return;
+          }
+          if (/\.(?:png|svg|jpe?g|webp|gif|ico|pdf|woff2?)$/i.test(filePath))
+            res.setHeader("Cache-Control", "public, max-age=604800");
+        },
       }),
     );
     app.get(

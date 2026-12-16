@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { getAppData, useDashboard } from "../data/data.ts";
-import type { CatalogEntry, Machine } from "../data/catalog.ts";
+import type { CatalogEntry, Machine } from "../data/catalog-shared.ts";
 import { EntryGrid, SectionRule } from "../components/catalog-cards.tsx";
 import { MachineIcon } from "../components/machine-icon.tsx";
 import { MACHINE_TINTS } from "../components/machine-visuals.ts";

@@ -4,7 +4,7 @@ import { getAppData, useDashboard } from "../data/data.ts";
 import {
   NETWORK_LINK_LABELS,
   machineKindLabel,
-} from "../data/catalog.ts";
+} from "../data/catalog-shared.ts";
 import { EntryGrid, SectionRule } from "../components/catalog-cards.tsx";
 import { MachineIcon } from "../components/machine-icon.tsx";
 import { MACHINE_TINTS } from "../components/machine-visuals.ts";

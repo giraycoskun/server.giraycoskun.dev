@@ -1,23 +1,38 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Globe, Radar, ScanLine } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import {
   NETWORK_LINK_KINDS,
   NETWORK_LINK_LABELS,
   machineKindLabel,
-} from "../data/catalog.ts";
+  networkKindLabel,
+} from "../data/catalog-shared.ts";
 import type {
   CatalogEntry,
   Machine,
+  Network,
   NetworkLinkKind,
-} from "../data/catalog.ts";
+} from "../data/catalog-shared.ts";
 import { CatalogIcon } from "./access-links.tsx";
 import { MachineIcon } from "./machine-icon.tsx";
+import { NetworkKindIcon } from "./network-icon.tsx";
 import { MACHINE_RINGS, MACHINE_TINTS } from "./machine-visuals.ts";
 
 export type NetworkMachine = Machine & { services: CatalogEntry[] };
 type Point = { x: number; y: number };
 type LinkPath = { id: number; fromId?: number; kind: NetworkLinkKind; d: string };
+type NetworkLinkPath = {
+  id: string;
+  networkId: number;
+  machineId: number;
+  d: string;
+};
+type NetworkNode = {
+  id: number;
+  name: string;
+  kind: Network["kind"];
+  machineIds: number[];
+};
 
 const LINK_STYLES: Record<
   NetworkLinkKind,
@@ -70,28 +85,79 @@ function connectorPath(from: Point, to: Point) {
   return `M ${from.x.toFixed(1)} ${from.y.toFixed(1)} C ${c1.x.toFixed(1)} ${c1.y.toFixed(1)}, ${c2.x.toFixed(1)} ${c2.y.toFixed(1)}, ${to.x.toFixed(1)} ${to.y.toFixed(1)}`;
 }
 
+function linePath(from: Point, to: Point) {
+  return `M ${from.x.toFixed(1)} ${from.y.toFixed(1)} L ${to.x.toFixed(1)} ${to.y.toFixed(1)}`;
+}
+
 export function NetworkMap({
   machines,
+  networks,
   unassigned,
 }: {
   machines: NetworkMachine[];
+  networks: Network[];
   unassigned: number;
 }) {
   const navigate = useNavigate();
   const [hoveredId, setHoveredId] = useState<number>();
+  const [hoveredNetworkId, setHoveredNetworkId] = useState<number>();
   const mapRef = useRef<HTMLDivElement>(null);
   const routerRef = useRef<HTMLSpanElement>(null);
-  const internetRef = useRef<HTMLDivElement>(null);
   const nodeRefs = useRef(new Map<number, HTMLButtonElement>());
-  const [internetPath, setInternetPath] = useState<string>();
+  const networkRefs = useRef(new Map<number, HTMLButtonElement>());
   const [links, setLinks] = useState<LinkPath[]>([]);
+  const [networkLinks, setNetworkLinks] = useState<NetworkLinkPath[]>([]);
+  const networkNodes = useMemo<NetworkNode[]>(
+    () =>
+      networks.flatMap((network) => {
+        const machineIds = machines
+          .filter((machine) => (machine.networkIds ?? []).includes(network.id))
+          .map((machine) => machine.id);
+        return machineIds.length
+          ? [
+              {
+                id: network.id,
+                name: network.name,
+                kind: network.kind ?? "generic",
+                machineIds,
+              },
+            ]
+          : [];
+      }),
+    [machines, networks],
+  );
+  const hasNetworks = networkNodes.length > 0;
+  const machinePositions = useMemo(
+    () =>
+      new Map(
+        machines.map((machine, index) => [
+          machine.id,
+          machinePosition(index, machines.length),
+        ]),
+      ),
+    [machines],
+  );
 
   const activeId = hoveredId;
+  const hoveredNetwork =
+    hoveredNetworkId !== undefined
+      ? networkNodes.find((network) => network.id === hoveredNetworkId)
+      : undefined;
+  const hoveredNetworkMachineIds = new Set(hoveredNetwork?.machineIds ?? []);
+  const hoveredNetworkMachines = hoveredNetwork
+    ? hoveredNetwork.machineIds.flatMap((id) => {
+        const machine = machines.find((item) => item.id === id);
+        return machine ? [machine] : [];
+      })
+    : [];
   const active = machines.find((machine) => machine.id === activeId);
   const activeParent =
     active?.uplinkId !== undefined
       ? machines.find((machine) => machine.id === active.uplinkId)
       : undefined;
+  const activeNetworks = active?.networkIds?.length
+    ? networks.filter((network) => active.networkIds.includes(network.id))
+    : [];
   const activeLink = active?.link ?? "lan";
   const serviceCount = machines.reduce(
     (total, machine) => total + machine.services.length,
@@ -133,12 +199,6 @@ export function NetworkMap({
       };
       const routerPoint = centerOf(router);
       if (!routerPoint) return;
-      const internetPoint = centerOf(internetRef.current);
-      setInternetPath(
-        internetPoint
-          ? `M ${internetPoint.x.toFixed(1)} ${internetPoint.y.toFixed(1)} L ${routerPoint.x.toFixed(1)} ${routerPoint.y.toFixed(1)}`
-          : undefined,
-      );
       const machineById = new Map(machines.map((machine) => [machine.id, machine]));
       setLinks(
         machines.flatMap((machine) => {
@@ -162,18 +222,109 @@ export function NetworkMap({
             : [];
         }),
       );
+      setNetworkLinks(
+        networkNodes.flatMap((network) => {
+          const fromPoint = centerOf(
+            networkRefs.current.get(network.id) ?? null,
+          );
+          if (!fromPoint) return [];
+          return network.machineIds.flatMap((machineId) => {
+            const toPoint = centerOf(nodeRefs.current.get(machineId) ?? null);
+            return toPoint
+              ? [
+                  {
+                    id: `${network.id}-${machineId}`,
+                    networkId: network.id,
+                    machineId,
+                    d: linePath(fromPoint, toPoint),
+                  },
+                ]
+              : [];
+          });
+        }),
+      );
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(map);
     if (routerRef.current) observer.observe(routerRef.current);
     for (const node of nodeRefs.current.values()) observer.observe(node);
+    for (const node of networkRefs.current.values()) observer.observe(node);
     window.addEventListener("resize", measure);
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [machines]);
+  }, [machines, networkNodes]);
+
+  const renderMachine = (machine: NetworkMachine) => {
+    const isHovered = machine.id === hoveredId;
+    const isNetworkMember = hoveredNetworkMachineIds.has(machine.id);
+    const dimmed = hoveredNetwork
+      ? !isNetworkMember
+      : Boolean(activeId) && !activeChain.has(machine.id);
+    const highlighted = isHovered || isNetworkMember;
+    const position = machinePositions.get(machine.id) ?? { x: 50, y: 50 };
+    return (
+      <div
+        key={machine.id}
+        style={
+          hasNetworks
+            ? undefined
+            : {
+                left: `${position.x.toFixed(2)}%`,
+                top: `${position.y.toFixed(2)}%`,
+              }
+        }
+        className={
+          hasNetworks
+            ? "flex min-w-0 items-center justify-center"
+            : "lg:absolute lg:-translate-x-1/2 lg:-translate-y-1/2"
+        }
+      >
+        <button
+          ref={(element) => {
+            if (element) nodeRefs.current.set(machine.id, element);
+            else nodeRefs.current.delete(machine.id);
+          }}
+          type="button"
+          title={`Open ${machine.name} machine page`}
+          onMouseEnter={() => {
+            setHoveredNetworkId(undefined);
+            setHoveredId(machine.id);
+          }}
+          onMouseLeave={() => setHoveredId(undefined)}
+          onFocus={() => {
+            setHoveredNetworkId(undefined);
+            setHoveredId(machine.id);
+          }}
+          onBlur={() => setHoveredId(undefined)}
+          onClick={() => navigate(`/machine/${machine.id}`)}
+          className={`group relative flex w-full flex-col items-center rounded-2xl p-2 text-center transition duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/70 lg:w-36 ${
+            isNetworkMember ? "bg-cyan-400/[0.05]" : ""
+          } ${dimmed ? "lg:opacity-40" : ""}`}
+        >
+          <span className="relative">
+            <span
+              className={`relative flex h-16 w-16 items-center justify-center rounded-full border-2 bg-slate-950/95 transition duration-200 ${highlighted ? "border-cyan-300/70 shadow-[0_0_32px_rgba(34,211,238,0.35)]" : `${MACHINE_RINGS[machine.kind]} group-hover:scale-105`}`}
+            >
+              <MachineIcon kind={machine.kind} className="h-7 w-7" />
+            </span>
+            <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border border-white/15 bg-slate-950 px-1 font-mono text-[9px] font-bold text-cyan-100">
+              {machine.services.length}
+            </span>
+          </span>
+          <span className="mt-1.5 max-w-full truncate text-xs font-semibold text-white">
+            {machine.name}
+          </span>
+          <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-white/35">
+            {machineKindLabel(machine.kind)}
+          </span>
+          <span className="mt-0.5 h-0.5 w-6 rounded-full bg-transparent group-hover:bg-cyan-300/50" />
+        </button>
+      </div>
+    );
+  };
 
   return (
     <section
@@ -217,6 +368,12 @@ export function NetworkMap({
             <span className="rounded-md border border-white/10 bg-white/[0.03] px-2.5 py-1 text-white/50">
               <b className="text-white">{serviceCount}</b> services
             </span>
+            {hasNetworks && (
+              <span className="rounded-md border border-cyan-400/20 bg-cyan-400/5 px-2.5 py-1 text-cyan-100/60">
+                <b className="text-white">{networkNodes.length}</b>{" "}
+                {networkNodes.length === 1 ? "network" : "networks"}
+              </span>
+            )}
             {unassigned > 0 && (
               <span className="rounded-md border border-white/10 bg-white/[0.03] px-2.5 py-1 text-white/40">
                 <b className="text-white">{unassigned}</b> unassigned
@@ -237,25 +394,50 @@ export function NetworkMap({
 
         <div
           ref={mapRef}
-          className="relative mt-8 flex flex-col items-center lg:mt-2 lg:block lg:h-[34rem]"
+          className={`relative mt-8 flex flex-col items-center lg:mt-2 ${
+            hasNetworks ? "" : "lg:block lg:h-[38rem]"
+          }`}
         >
           <svg
             className="pointer-events-none absolute inset-0 z-0 h-full w-full"
             aria-hidden="true"
           >
             <g className="hidden opacity-40 lg:block">
-              <ellipse cx="50%" cy="53%" rx="38%" ry="31%" fill="none" stroke="rgba(148,163,184,0.22)" strokeDasharray="2 9" />
-              <ellipse cx="50%" cy="53%" rx="25%" ry="20%" fill="none" stroke="rgba(148,163,184,0.14)" strokeDasharray="2 9" />
-              <ellipse cx="50%" cy="53%" rx="12%" ry="10%" fill="none" stroke="rgba(148,163,184,0.1)" strokeDasharray="2 9" />
+              {!hasNetworks && (
+                <>
+                  <ellipse cx="50%" cy="53%" rx="38%" ry="31%" fill="none" stroke="rgba(148,163,184,0.22)" strokeDasharray="2 9" />
+                  <ellipse cx="50%" cy="53%" rx="25%" ry="20%" fill="none" stroke="rgba(148,163,184,0.14)" strokeDasharray="2 9" />
+                  <ellipse cx="50%" cy="53%" rx="12%" ry="10%" fill="none" stroke="rgba(148,163,184,0.1)" strokeDasharray="2 9" />
+                </>
+              )}
             </g>
-            {internetPath && (
-              <>
-                <path d={internetPath} fill="none" stroke="rgba(125,211,252,0.5)" strokeWidth="1.4" strokeDasharray="3 7" className="net-wire" />
-                <circle r="2.5" fill="rgba(186,230,253,0.9)" className="net-packet">
-                  <animateMotion dur="3.8s" repeatCount="indefinite" path={internetPath} />
-                </circle>
-              </>
-            )}
+            {networkLinks.map((link) => {
+              const isActive =
+                (activeId !== undefined && link.machineId === activeId) ||
+                (hoveredNetwork !== undefined &&
+                  hoveredNetwork.id === link.networkId);
+              const isDimmed = hoveredNetwork
+                ? hoveredNetwork.id !== link.networkId
+                : activeId !== undefined &&
+                  !isActive &&
+                  !activeChain.has(link.machineId);
+              return (
+                <path
+                  key={link.id}
+                  d={link.d}
+                  fill="none"
+                  stroke={
+                    isActive
+                      ? "rgba(103,232,249,0.9)"
+                      : "rgba(34,211,238,0.45)"
+                  }
+                  strokeWidth={isActive ? 1.8 : 1.25}
+                  strokeDasharray={isActive ? "4 5" : "3 5"}
+                  className="net-wire"
+                  opacity={isDimmed ? 0.25 : 1}
+                />
+              );
+            })}
             {links.map((link) => {
               const style = LINK_STYLES[link.kind] ?? LINK_STYLES.lan;
               const isActive =
@@ -266,7 +448,12 @@ export function NetworkMap({
               return (
                 <g
                   key={link.id}
-                  className={activeId && !isActive ? "opacity-25" : undefined}
+                  className={
+                    (activeId !== undefined || hoveredNetwork !== undefined) &&
+                    !isActive
+                      ? "opacity-25"
+                      : undefined
+                  }
                 >
                   <path
                     d={link.d}
@@ -308,17 +495,17 @@ export function NetworkMap({
           </svg>
 
           <div
-            ref={internetRef}
-            className="relative z-20 flex items-center gap-2 rounded-full border border-sky-400/25 bg-sky-950/60 px-4 py-2 text-sky-100 shadow-[0_0_30px_rgba(56,189,248,0.18)] lg:absolute lg:left-1/2 lg:top-0 lg:-translate-x-1/2"
+            title="Internet and default gateway"
+            className={`relative z-20 flex flex-col items-center gap-1 text-sky-100 ${
+              hasNetworks
+                ? ""
+                : "lg:absolute lg:left-1/2 lg:top-[53%] lg:-translate-x-1/2 lg:-translate-y-1/2"
+            }`}
           >
-            <Globe size={16} />
-            <span className="font-mono text-[10px] font-bold tracking-[0.25em]">
-              INTERNET
+            <span className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.22em] text-sky-100">
+              <Globe size={14} className="shrink-0" />
+              Internet
             </span>
-            <span className="font-mono text-[9px] text-sky-200/45">WAN</span>
-          </div>
-
-          <div className="relative z-20 mt-8 flex flex-col items-center lg:absolute lg:left-1/2 lg:top-[53%] lg:mt-0 lg:-translate-x-1/2 lg:-translate-y-1/2">
             <span
               ref={routerRef}
               aria-label="LAN gateway core"
@@ -330,66 +517,90 @@ export function NetworkMap({
               <span className="absolute inset-[9px] rounded-full border border-cyan-200/20" />
               <span className="h-2 w-2 rounded-full bg-cyan-100 shadow-[0_0_22px_rgba(34,211,238,0.95)]" />
             </span>
-            <p className="mt-1.5 font-mono text-[9px] uppercase tracking-[0.25em] text-white/30">
-              gateway // lan
-            </p>
           </div>
 
-          <div className="relative z-10 mt-8 grid w-full grid-cols-2 gap-3 sm:grid-cols-3 lg:absolute lg:inset-0 lg:mt-0 lg:block">
-            {machines.map((machine, index) => {
-              const position = machinePosition(index, machines.length);
-              const isHovered = machine.id === hoveredId;
-              const dimmed = Boolean(activeId) && !activeChain.has(machine.id);
-              return (
-                <div
-                  key={machine.id}
-                  style={{
-                    left: `${position.x.toFixed(2)}%`,
-                    top: `${position.y.toFixed(2)}%`,
-                  }}
-                  className="lg:absolute lg:-translate-x-1/2 lg:-translate-y-1/2"
-                >
-                  <button
-                    ref={(element) => {
-                      if (element) nodeRefs.current.set(machine.id, element);
-                      else nodeRefs.current.delete(machine.id);
-                    }}
-                    type="button"
-                    title={`Open ${machine.name} machine page`}
-                    onMouseEnter={() => setHoveredId(machine.id)}
-                    onMouseLeave={() => setHoveredId(undefined)}
-                    onFocus={() => setHoveredId(machine.id)}
-                    onBlur={() => setHoveredId(undefined)}
-                    onClick={() => navigate(`/machine/${machine.id}`)}
-                    className={`group relative flex w-full flex-col items-center rounded-2xl p-2 text-center transition duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/70 lg:w-36 ${dimmed ? "lg:opacity-40" : ""}`}
-                  >
-                    <span className="relative">
-                      <span
-                        className={`relative flex h-16 w-16 items-center justify-center rounded-full border-2 bg-slate-950/95 transition duration-200 ${isHovered ? "border-cyan-300/70 shadow-[0_0_32px_rgba(34,211,238,0.35)]" : `${MACHINE_RINGS[machine.kind]} group-hover:scale-105`}`}
-                      >
-                        <MachineIcon kind={machine.kind} className="h-7 w-7" />
-                      </span>
-                      <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border border-white/15 bg-slate-950 px-1 font-mono text-[9px] font-bold text-cyan-100">
-                        {machine.services.length}
-                      </span>
-                    </span>
-                    <span className="mt-1.5 max-w-full truncate text-xs font-semibold text-white">
-                      {machine.name}
-                    </span>
-                    <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-white/35">
-                      {machineKindLabel(machine.kind)}
-                    </span>
-                    <span className="mt-0.5 h-0.5 w-6 rounded-full bg-transparent group-hover:bg-cyan-300/50" />
-                  </button>
-                </div>
-              );
-            })}
+          <div
+            className={`relative z-10 mt-8 grid w-full grid-cols-2 gap-3 sm:grid-cols-3 ${
+              hasNetworks
+                ? "items-stretch lg:mt-6 lg:grid-cols-4"
+                : "lg:absolute lg:inset-0 lg:mt-0 lg:block"
+            }`}
+          >
+            {machines.map(renderMachine)}
             {machines.length === 0 && (
               <p className="col-span-2 rounded-xl border border-dashed border-white/15 bg-white/[0.02] px-4 py-6 text-center text-xs text-white/40 sm:col-span-3 lg:absolute lg:left-1/2 lg:top-[74%] lg:w-64 lg:-translate-x-1/2">
                 No nodes mapped yet. Add machines in the admin board.
               </p>
             )}
           </div>
+          {hasNetworks && (
+            <div
+              aria-label="Networks"
+              className="relative z-10 mt-8 flex w-full flex-wrap items-start justify-center gap-x-5 gap-y-4 lg:mt-10"
+            >
+              {networkNodes.map((network) => {
+                const activeNetwork =
+                  hoveredNetwork?.id === network.id ||
+                  (activeId !== undefined &&
+                    network.machineIds.includes(activeId));
+                const dimNetwork = hoveredNetwork
+                  ? hoveredNetwork.id !== network.id
+                  : activeId !== undefined &&
+                    !network.machineIds.some((id) => activeChain.has(id));
+                return (
+                  <div
+                    key={network.id}
+                    className="flex w-24 flex-col items-center sm:w-28"
+                  >
+                    <button
+                      type="button"
+                      ref={(element) => {
+                        if (element)
+                          networkRefs.current.set(network.id, element);
+                        else networkRefs.current.delete(network.id);
+                      }}
+                      title={`${network.name} network`}
+                      aria-label={`${network.name} network, ${network.machineIds.length} connected machines`}
+                      aria-pressed={hoveredNetworkId === network.id}
+                      onMouseEnter={() => {
+                        setHoveredId(undefined);
+                        setHoveredNetworkId(network.id);
+                      }}
+                      onMouseLeave={() => setHoveredNetworkId(undefined)}
+                      onFocus={() => {
+                        setHoveredId(undefined);
+                        setHoveredNetworkId(network.id);
+                      }}
+                      onBlur={() => setHoveredNetworkId(undefined)}
+                      onClick={() => {
+                        setHoveredId(undefined);
+                        setHoveredNetworkId(network.id);
+                      }}
+                      className={`relative flex aspect-square w-20 cursor-pointer items-center justify-center rounded-xl border border-dashed transition duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/70 sm:w-24 ${
+                        activeNetwork
+                          ? "border-cyan-300/70 bg-cyan-400/[0.1] text-cyan-100 shadow-[0_0_24px_rgba(34,211,238,0.22)]"
+                          : "border-cyan-300/35 bg-cyan-400/[0.04] text-cyan-200/80"
+                      } ${dimNetwork ? "opacity-40" : ""}`}
+                    >
+                      <NetworkKindIcon
+                        kind={network.kind}
+                        className="h-7 w-7"
+                      />
+                      <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full border border-white/15 bg-slate-950 px-1 font-mono text-[9px] font-bold text-cyan-100">
+                        {network.machineIds.length}
+                      </span>
+                    </button>
+                    <span className="mt-1.5 max-w-full truncate text-xs font-semibold text-white">
+                      {network.name}
+                    </span>
+                    <span className="font-mono text-[8px] uppercase tracking-[0.14em] text-white/35">
+                      {networkKindLabel(network.kind)}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <div
@@ -414,6 +625,14 @@ export function NetworkMap({
                   {NETWORK_LINK_LABELS[activeLink]} →{" "}
                   {activeParent?.name ?? "gateway"}
                 </span>
+                {activeNetworks.map((network) => (
+                  <span
+                    key={network.id}
+                    className="rounded border border-cyan-300/20 bg-cyan-400/5 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-cyan-100/60"
+                  >
+                    {network.name}
+                  </span>
+                ))}
                 {active.host && (
                   <span className="font-mono text-[9px] text-white/30">{active.host}</span>
                 )}
@@ -454,6 +673,47 @@ export function NetworkMap({
               <p className="mt-2 font-mono text-[9px] uppercase tracking-[0.16em] text-white/25">
                 Click the node to open its machine page
               </p>
+            </>
+          ) : hoveredNetwork ? (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-[9px] uppercase tracking-[0.22em] text-cyan-300/70">
+                  Network
+                </span>
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-cyan-400/30 bg-cyan-500/15 text-cyan-200">
+                  <NetworkKindIcon
+                    kind={hoveredNetwork.kind}
+                    className="h-4 w-4"
+                  />
+                </span>
+                <p className="text-sm font-semibold text-white">
+                  {hoveredNetwork.name}
+                </p>
+                <span className="rounded border border-white/10 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-white/45">
+                  {networkKindLabel(hoveredNetwork.kind)}
+                </span>
+                <span className="ml-auto font-mono text-[10px] text-white/40">
+                  {hoveredNetworkMachines.length}{" "}
+                  {hoveredNetworkMachines.length === 1 ? "NODE" : "NODES"}
+                </span>
+              </div>
+              <p className="mt-2 font-mono text-[9px] uppercase tracking-[0.16em] text-white/25">
+                Connected machines
+              </p>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {hoveredNetworkMachines.map((machine) => (
+                  <span
+                    key={machine.id}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-cyan-300/20 bg-cyan-400/5 px-2.5 py-1 text-xs text-white/75"
+                  >
+                    <MachineIcon
+                      kind={machine.kind}
+                      className="h-3.5 w-3.5"
+                    />
+                    {machine.name}
+                  </span>
+                ))}
+              </div>
             </>
           ) : (
             <div className="flex h-full min-h-[3.5rem] items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-white/40">

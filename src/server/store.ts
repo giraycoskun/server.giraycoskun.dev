@@ -9,7 +9,7 @@ import {
   createHash,
 } from "node:crypto";
 import { promisify } from "node:util";
-import { emptyConfig, migrateCategories } from "../data/catalog.ts";
+import { emptyConfig, migrateCategories, migrateNetworks } from "../data/catalog.ts";
 import type { ConfigRecord, DashboardConfig } from "../data/catalog.ts";
 
 const deriveKey = promisify(scrypt);
@@ -47,7 +47,9 @@ export class Store {
     return {
       instanceId: row.instance_id as string,
       revision: row.revision as number,
-      config: migrateCategories(JSON.parse(row.content as string)),
+      config: migrateNetworks(
+        migrateCategories(JSON.parse(row.content as string)),
+      ),
     };
   }
 

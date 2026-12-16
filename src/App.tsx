@@ -7,7 +7,7 @@ import {
   Settings,
 } from "lucide-react";
 import { getAppData, useDashboard } from "./data/data.ts";
-import type { CatalogEntry, Machine } from "./data/catalog.ts";
+import type { CatalogEntry, Machine } from "./data/catalog-shared.ts";
 import { MachineIcon } from "./components/machine-icon.tsx";
 import { MACHINE_TINTS } from "./components/machine-visuals.ts";
 import { NetworkMap } from "./components/network-map.tsx";
@@ -135,7 +135,7 @@ function MailBrandIcon({ className }: { className?: string }) {
 function HomeServerLanding() {
   const [urlStatuses, setUrlStatuses] = useState<Map<string, boolean>>(new Map());
   const { data, error, reload } = useDashboard();
-  const { machines, projects, remoteServices, localServices } = useMemo(
+  const { machines, networks, projects, remoteServices, localServices } = useMemo(
     () => getAppData(data?.config),
     [data],
   );
@@ -328,6 +328,7 @@ function HomeServerLanding() {
 
         <NetworkMap
           machines={machineServices}
+          networks={networks}
           unassigned={
             services.filter(
               (service) =>
