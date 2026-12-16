@@ -231,3 +231,22 @@ amp orb services ensure
 ```
 
 The portal is declared for the Vite service. The API stays on loopback and is reached through Vite's `/api` proxy.
+
+## VPS deployment
+
+Komodo stack `server-dashboard` builds `compose.komodo.yaml` on central
+from main. GitHub sends signed push events to the VPS dashboard hook.
+Keep force deploy enabled for source-only changes. Traefik owns TLS.
+Update TRUSTED_PROXIES if Traefik's proxy network IP changes.
+
+On a fresh volume only, import the hosted inventory once with
+`sudo docker exec server-dashboard-dashboard-1 node src/server/manage.ts seed`.
+This loads src/data/hosted.json. The legacy preview in Admin loads a different
+catalog. Use Admin for subsequent changes. Preserve the dashboard-data volume.
+Set or rotate the password from a Bash shell on central with
+
+```bash
+read -rsp 'Dashboard password: ' password
+printf '%s\n' "$password" | sudo docker exec -i server-dashboard-dashboard-1 node src/server/manage.ts password
+unset password
+```
