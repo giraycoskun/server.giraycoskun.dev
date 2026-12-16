@@ -1,5 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
-import type { ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type {
+  KeyboardEvent as ReactKeyboardEvent,
+  PointerEvent as ReactPointerEvent,
+  ReactNode,
+} from "react";
 import { Link } from "react-router-dom";
 import {
   Server,
@@ -8,16 +12,22 @@ import {
   Plus,
   Trash2,
   ExternalLink,
+  Globe,
+  RotateCcw,
   ShieldCheck,
+  Upload,
   X,
 } from "lucide-react";
 import { api, ApiError, notifyDashboardUpdated } from "../data/data.ts";
 import {
+  INTERNET_UPLINK_LABEL,
   MACHINE_KINDS,
+  MAX_ICON_BYTES,
   NETWORK_KINDS,
   NETWORK_KIND_LABELS,
   NETWORK_LINK_KINDS,
   NETWORK_LINK_LABELS,
+  iconUrl,
   machineKindLabel,
   networkKindLabel,
 } from "../data/catalog-shared.ts";
@@ -26,9 +36,17 @@ import type {
   ConfigRecord,
   DashboardConfig,
   Machine,
+  MapPosition,
   Network,
 } from "../data/catalog-shared.ts";
+import {
+  clampMapPosition,
+  networkHasMachines,
+  resolveMapLayout,
+  withResolvedPositions,
+} from "../data/map-layout.ts";
 import { MachineIcon } from "../components/machine-icon.tsx";
+import { MACHINE_RINGS } from "../components/machine-visuals.ts";
 import { NetworkKindIcon } from "../components/network-icon.tsx";
 import type { NetworkInfo } from "../data/network-addresses.ts";
 import "./admin.css";
@@ -37,6 +55,7 @@ type Tab =
   | "General"
   | "Machines"
   | "Networks"
+  | "Map"
   | "Services"
   | "Projects"
   | "Links"
@@ -72,23 +91,73 @@ function IconPicker({
   value,
   icons,
   onChange,
+  onUpload,
 }: {
   label: string;
   value: string;
   icons: string[];
   onChange: (value: string) => void;
+  onUpload?: (file: File) => Promise<string>;
 }) {
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const upload = async (file: File) => {
+    if (!onUpload) return;
+    setUploading(true);
+    try {
+      onChange(await onUpload(file));
+    } catch {
+      // The admin board displays the upload error above the panel.
+    } finally {
+      setUploading(false);
+    }
+  };
   return (
-    <Field label={label}>
+    <div className="admin-field">
+      <span>{label}</span>
       <span className="admin-icon-picker">
-        <img src={`/${value}`} alt="" />
-        <select value={value} onChange={(e) => onChange(e.target.value)}>
+        <img src={iconUrl(value)} alt="" />
+        <select
+          aria-label={label}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        >
           {icons.map((icon) => (
             <option key={icon}>{icon}</option>
           ))}
         </select>
+        {onUpload && (
+          <>
+            <button
+              type="button"
+              disabled={uploading}
+              onClick={() => fileInput.current?.click()}
+            >
+              <Upload size={14} />
+              {uploading ? "Uploading…" : "Upload"}
+            </button>
+            <input
+              ref={fileInput}
+              type="file"
+              className="admin-icon-file"
+              accept=".svg,.png,image/svg+xml,image/png"
+              aria-label={`Upload ${label.toLowerCase()} icon`}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (file) void upload(file);
+              }}
+            />
+          </>
+        )}
       </span>
-    </Field>
+      {onUpload && (
+        <small>
+          SVG or PNG up to {MAX_ICON_BYTES / 1024} KB. Uploads are stored on the
+          server immediately; save changes to publish the assignment.
+        </small>
+      )}
+    </div>
   );
 }
 
@@ -188,7 +257,7 @@ function MachineAttachList({
                 checked={item.machineId === machine.id}
                 onChange={(e) => onToggle(item, e.target.checked)}
               />
-              <img src={`/${item.icon}`} alt="" />
+              <img src={iconUrl(item.icon)} alt="" />
               <span>{item.title}</span>
             </label>
           ))
@@ -207,7 +276,6 @@ function MachineManager({
   networks,
   services,
   projects,
-  gatewayName,
   onChange,
   onChangeServices,
   onChangeProjects,
@@ -216,7 +284,6 @@ function MachineManager({
   networks: Network[];
   services: CatalogEntry[];
   projects: CatalogEntry[];
-  gatewayName: string;
   onChange: (machines: Machine[]) => void;
   onChangeServices: (services: CatalogEntry[]) => void;
   onChangeProjects: (projects: CatalogEntry[]) => void;
@@ -435,7 +502,7 @@ function MachineManager({
             <div className="admin-grid">
               <Field
                 label="Uplink"
-                hint="Direct machines connect to the gateway. Pick another machine to route through an intermediate gateway or tunnel."
+                hint="Direct machines connect to Internet (WAN). Pick another machine to route through an intermediate gateway or tunnel."
               >
                 <select
                   value={machine.uplinkId ?? ""}
@@ -447,7 +514,7 @@ function MachineManager({
                     })
                   }
                 >
-                  <option value="">Gateway · {gatewayName}</option>
+                  <option value="">{INTERNET_UPLINK_LABEL}</option>
                   {machines
                     .filter(
                       (item) =>
@@ -704,21 +771,29 @@ function NetworkManager({
               />
             </Field>
             <Field
-              label="Icon"
-              hint="Shown on this network's square in the topology map."
+              label="Type"
+              hint="Icon and label shown on this network's square in the topology map."
             >
-              <select
-                value={network.kind ?? "generic"}
-                onChange={(e) =>
-                  update({ kind: e.target.value as Network["kind"] })
-                }
-              >
-                {NETWORK_KINDS.map((kind) => (
-                  <option key={kind} value={kind}>
-                    {NETWORK_KIND_LABELS[kind]}
-                  </option>
-                ))}
-              </select>
+              <span className="admin-icon-picker">
+                <span className="admin-machine-glyph">
+                  <NetworkKindIcon
+                    kind={network.kind ?? "generic"}
+                    className="h-4 w-4"
+                  />
+                </span>
+                <select
+                  value={network.kind ?? "generic"}
+                  onChange={(e) =>
+                    update({ kind: e.target.value as Network["kind"] })
+                  }
+                >
+                  {NETWORK_KINDS.map((kind) => (
+                    <option key={kind} value={kind}>
+                      {NETWORK_KIND_LABELS[kind]}
+                    </option>
+                  ))}
+                </select>
+              </span>
             </Field>
             <Field label="Description">
               <textarea
@@ -774,10 +849,331 @@ function NetworkManager({
   );
 }
 
+function MapLayoutEditor({
+  machines,
+  networks,
+  onChange,
+}: {
+  machines: Machine[];
+  networks: Network[];
+  onChange: (machines: Machine[], networks: Network[]) => void;
+}) {
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<
+    | {
+        kind: "machine" | "network";
+        id: number;
+        pointerId: number;
+        rect: DOMRect;
+        startClientX: number;
+        startClientY: number;
+        startX: number;
+        startY: number;
+        machines: Machine[];
+        networks: Network[];
+      }
+    | undefined
+  >(undefined);
+  const [dragging, setDragging] = useState<string>();
+  const layout = useMemo(
+    () => resolveMapLayout(machines, networks),
+    [machines, networks],
+  );
+  const visibleNetworks = useMemo(
+    () => networks.filter((network) => networkHasMachines(network, machines)),
+    [machines, networks],
+  );
+  const limitPosition = (position: MapPosition) => {
+    const clamped = clampMapPosition(position);
+    return {
+      x: Math.min(96, Math.max(4, clamped.x)),
+      y: Math.min(94, Math.max(6, clamped.y)),
+    };
+  };
+  const startDrag = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+    kind: "machine" | "network",
+    id: number,
+  ) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const start = (
+      kind === "machine" ? layout.machines : layout.networks
+    ).get(id) ?? { x: 50, y: 50 };
+    const frozen = withResolvedPositions(machines, networks);
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragRef.current = {
+      kind,
+      id,
+      pointerId: event.pointerId,
+      rect: canvas.getBoundingClientRect(),
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      startX: start.x,
+      startY: start.y,
+      machines: frozen.machines,
+      networks: frozen.networks,
+    };
+    setDragging(`${kind}-${id}`);
+  };
+  const moveDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const next = limitPosition({
+      x:
+        drag.startX +
+        ((event.clientX - drag.startClientX) / drag.rect.width) * 100,
+      y:
+        drag.startY +
+        ((event.clientY - drag.startClientY) / drag.rect.height) * 100,
+    });
+    const nextMachines =
+      drag.kind === "machine"
+        ? drag.machines.map((machine) =>
+            machine.id === drag.id
+              ? { ...machine, mapPosition: next }
+              : machine,
+          )
+        : drag.machines;
+    const nextNetworks =
+      drag.kind === "network"
+        ? drag.networks.map((network) =>
+            network.id === drag.id
+              ? { ...network, mapPosition: next }
+              : network,
+          )
+        : drag.networks;
+    dragRef.current = {
+      ...drag,
+      machines: nextMachines,
+      networks: nextNetworks,
+    };
+    onChange(nextMachines, nextNetworks);
+  };
+  const endDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (dragRef.current?.pointerId !== event.pointerId) return;
+    dragRef.current = undefined;
+    setDragging(undefined);
+    if (event.currentTarget.hasPointerCapture(event.pointerId))
+      event.currentTarget.releasePointerCapture(event.pointerId);
+  };
+  const nudge = (
+    kind: "machine" | "network",
+    id: number,
+    dx: number,
+    dy: number,
+  ) => {
+    const frozen = withResolvedPositions(machines, networks);
+    const resolved = resolveMapLayout(frozen.machines, frozen.networks);
+    const current = (
+      kind === "machine" ? resolved.machines : resolved.networks
+    ).get(id);
+    if (!current) return;
+    const next = limitPosition({ x: current.x + dx, y: current.y + dy });
+    onChange(
+      kind === "machine"
+        ? frozen.machines.map((machine) =>
+            machine.id === id ? { ...machine, mapPosition: next } : machine,
+          )
+        : frozen.machines,
+      kind === "network"
+        ? frozen.networks.map((network) =>
+            network.id === id ? { ...network, mapPosition: next } : network,
+          )
+        : frozen.networks,
+    );
+  };
+  const nodeHandlers = (kind: "machine" | "network", id: number) => ({
+    onPointerDown: (event: ReactPointerEvent<HTMLButtonElement>) =>
+      startDrag(event, kind, id),
+    onPointerMove: moveDrag,
+    onPointerUp: endDrag,
+    onPointerCancel: endDrag,
+    onKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+      const step = event.shiftKey ? 5 : 1.5;
+      if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        nudge(kind, id, -step, 0);
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        nudge(kind, id, step, 0);
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        nudge(kind, id, 0, -step);
+      } else if (event.key === "ArrowDown") {
+        event.preventDefault();
+        nudge(kind, id, 0, step);
+      }
+    },
+  });
+  const reset = () => {
+    const strip = <T extends { mapPosition?: MapPosition }>(items: T[]) =>
+      items.map((item) => {
+        const next = { ...item };
+        delete next.mapPosition;
+        return next;
+      });
+    onChange(strip(machines), strip(networks));
+  };
+  return (
+    <>
+      <div className="admin-section-heading">
+        <div>
+          <h2>Map layout</h2>
+          <p>
+            Drag machines and networks to arrange the topology map, or focus a
+            node and use the arrow keys. Positions publish when you save.
+          </p>
+        </div>
+        <div className="admin-actions">
+          <span className="admin-tag">
+            {layout.custom ? "Custom layout" : "Automatic layout"}
+          </span>
+          <button type="button" onClick={reset} disabled={!layout.custom}>
+            <RotateCcw size={14} /> Reset to automatic
+          </button>
+        </div>
+      </div>
+      <div
+        ref={canvasRef}
+        className="admin-map-canvas"
+        aria-label="Map layout editor"
+      >
+        <svg
+          className="admin-map-links"
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          {visibleNetworks.flatMap((network) => {
+            const from = layout.networks.get(network.id) ?? { x: 50, y: 78 };
+            return machines
+              .filter((machine) =>
+                (machine.networkIds ?? []).includes(network.id),
+              )
+              .map((machine) => {
+                const to = layout.machines.get(machine.id) ?? {
+                  x: 50,
+                  y: 50,
+                };
+                return (
+                  <line
+                    key={`${network.id}-${machine.id}`}
+                    x1={from.x}
+                    y1={from.y}
+                    x2={to.x}
+                    y2={to.y}
+                    stroke="rgba(34,211,238,0.45)"
+                    strokeWidth="1"
+                    strokeDasharray="3 5"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                );
+              });
+          })}
+          {machines.map((machine) => {
+            const to = layout.machines.get(machine.id) ?? { x: 50, y: 50 };
+            const from =
+              (machine.uplinkId !== undefined
+                ? layout.machines.get(machine.uplinkId)
+                : undefined) ?? layout.wan;
+            return (
+              <line
+                key={`uplink-${machine.id}`}
+                x1={from.x}
+                y1={from.y}
+                x2={to.x}
+                y2={to.y}
+                stroke="rgba(148,163,184,0.4)"
+                strokeWidth="1"
+                strokeDasharray="4 5"
+                vectorEffect="non-scaling-stroke"
+              />
+            );
+          })}
+        </svg>
+        <div
+          className="admin-map-wan"
+          style={{ left: `${layout.wan.x}%`, top: `${layout.wan.y}%` }}
+        >
+          <span>
+            <Globe size={14} /> {INTERNET_UPLINK_LABEL}
+          </span>
+          <span className="admin-map-wan-core" />
+        </div>
+        {machines.map((machine) => {
+          const position = layout.machines.get(machine.id) ?? {
+            x: 50,
+            y: 50,
+          };
+          const key = `machine-${machine.id}`;
+          return (
+            <button
+              key={key}
+              type="button"
+              {...nodeHandlers("machine", machine.id)}
+              className={`admin-map-node ${dragging === key ? "dragging" : ""}`}
+              style={{ left: `${position.x}%`, top: `${position.y}%` }}
+              aria-label={`Drag ${machine.name} machine position`}
+              title={`Drag ${machine.name}`}
+            >
+              <span
+                className={`admin-map-machine-ring ${MACHINE_RINGS[machine.kind]}`}
+              >
+                <MachineIcon kind={machine.kind} className="h-5 w-5" />
+              </span>
+              <span className="admin-map-label">{machine.name}</span>
+              <small>{machineKindLabel(machine.kind)}</small>
+            </button>
+          );
+        })}
+        {visibleNetworks.map((network) => {
+          const position = layout.networks.get(network.id) ?? {
+            x: 50,
+            y: 78,
+          };
+          const key = `network-${network.id}`;
+          return (
+            <button
+              key={key}
+              type="button"
+              {...nodeHandlers("network", network.id)}
+              className={`admin-map-node ${dragging === key ? "dragging" : ""}`}
+              style={{ left: `${position.x}%`, top: `${position.y}%` }}
+              aria-label={`Drag ${network.name} network position`}
+              title={`Drag ${network.name}`}
+            >
+              <span className="admin-map-network-box">
+                <NetworkKindIcon
+                  kind={network.kind ?? "generic"}
+                  className="h-6 w-6"
+                />
+              </span>
+              <span className="admin-map-label">{network.name}</span>
+              <small>{networkKindLabel(network.kind ?? "generic")}</small>
+            </button>
+          );
+        })}
+        {!machines.length && (
+          <p className="admin-map-empty">
+            Add machines and networks in their tabs, then arrange them here.
+          </p>
+        )}
+      </div>
+      <p className="admin-note">
+        Positions are saved as percentages of the map canvas, so the desktop
+        topology map matches this canvas. Smaller screens keep the stacked
+        layout.
+      </p>
+    </>
+  );
+}
+
 function EntryEditor({
   entries,
   onChange,
   icons,
+  onUploadIcon,
   kind,
   categories = [],
   onChangeCategories,
@@ -786,6 +1182,7 @@ function EntryEditor({
   entries: CatalogEntry[];
   onChange: (entries: CatalogEntry[]) => void;
   icons: string[];
+  onUploadIcon: (file: File) => Promise<string>;
   kind: "service" | "project";
   categories?: string[];
   onChangeCategories?: (next: string[]) => void;
@@ -877,7 +1274,7 @@ function EntryEditor({
                     aria-pressed={selected === item.id}
                     onClick={() => setSelected(item.id)}
                   >
-                    <img src={`/${item.icon}`} alt="" />
+                    <img src={iconUrl(item.icon)} alt="" />
                     <span>
                       {item.title}
                       <small>
@@ -991,6 +1388,7 @@ function EntryEditor({
               value={entry.icon}
               icons={icons}
               onChange={(icon) => update({ icon })}
+              onUpload={onUploadIcon}
             />
             <Field
               label="Local URL (private)"
@@ -1107,6 +1505,40 @@ export default function AdminPage() {
       setNetwork(undefined);
     }
   }, []);
+  const uploadIcon = useCallback(
+    async (file: File) => {
+      setError("");
+      setNotice("");
+      try {
+        if (file.size > MAX_ICON_BYTES)
+          throw new Error(
+            `Choose an SVG or PNG icon smaller than ${MAX_ICON_BYTES / 1024} KB.`,
+          );
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () =>
+            reject(new Error("Could not read the icon file."));
+          reader.readAsDataURL(file);
+        });
+        const separator = dataUrl.indexOf(",");
+        if (separator === -1) throw new Error("Could not read the icon file.");
+        const result = await api<{ name: string }>("/admin/icons", "POST", {
+          filename: file.name,
+          data: dataUrl.slice(separator + 1),
+        });
+        setIcons((current) =>
+          current.includes(result.name) ? current : [...current, result.name],
+        );
+        setNotice(`Uploaded ${result.name}. Save changes to use it.`);
+        return result.name;
+      } catch (error) {
+        fail(error);
+        throw error;
+      }
+    },
+    [fail],
+  );
   const load = useCallback(
     () =>
       api<{ authenticated: boolean; configured: boolean }>("/session")
@@ -1312,6 +1744,7 @@ export default function AdminPage() {
               "General",
               "Machines",
               "Networks",
+              "Map",
               "Services",
               "Projects",
               "Links",
@@ -1389,7 +1822,7 @@ export default function AdminPage() {
                   </div>
                   <img
                     className="admin-logo"
-                    src={`/${settings.logo}`}
+                    src={iconUrl(settings.logo)}
                     alt="Current dashboard logo"
                   />
                 </div>
@@ -1447,12 +1880,14 @@ export default function AdminPage() {
                     value={settings.logo}
                     icons={icons}
                     onChange={(value) => setting("logo", value)}
+                    onUpload={uploadIcon}
                   />
                   <IconPicker
                     label="Favicon"
                     value={settings.favicon}
                     icons={icons}
                     onChange={(value) => setting("favicon", value)}
+                    onUpload={uploadIcon}
                   />
                 </div>
               </>
@@ -1463,7 +1898,6 @@ export default function AdminPage() {
                 networks={draft.networks ?? []}
                 services={draft.services}
                 projects={draft.projects}
-                gatewayName={settings.name}
                 onChange={(machines) =>
                   setDraft((current) =>
                     current ? { ...current, machines } : current,
@@ -1497,12 +1931,24 @@ export default function AdminPage() {
                 }
               />
             )}
+            {tab === "Map" && (
+              <MapLayoutEditor
+                machines={draft.machines ?? []}
+                networks={draft.networks ?? []}
+                onChange={(machines, networks) =>
+                  setDraft((current) =>
+                    current ? { ...current, machines, networks } : current,
+                  )
+                }
+              />
+            )}
             {(tab === "Services" || tab === "Projects") && (
               <EntryEditor
                 key={tab}
                 kind={tab === "Services" ? "service" : "project"}
                 entries={tab === "Services" ? draft.services : draft.projects}
                 icons={icons}
+                onUploadIcon={uploadIcon}
                 categories={draft.categories ?? []}
                 machines={draft.machines ?? []}
                 onChange={(entries) =>

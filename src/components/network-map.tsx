@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Globe, Radar, ScanLine } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import {
+  INTERNET_UPLINK_LABEL,
   NETWORK_LINK_KINDS,
   NETWORK_LINK_LABELS,
   machineKindLabel,
@@ -13,6 +14,7 @@ import type {
   Network,
   NetworkLinkKind,
 } from "../data/catalog-shared.ts";
+import { resolveMapLayout } from "../data/map-layout.ts";
 import { CatalogIcon } from "./access-links.tsx";
 import { MachineIcon } from "./machine-icon.tsx";
 import { NetworkKindIcon } from "./network-icon.tsx";
@@ -39,6 +41,7 @@ const LINK_STYLES: Record<
   { stroke: string; width: number; dash: string }
 > = {
   lan: { stroke: "rgba(148,163,184,0.32)", width: 1.2, dash: "3 8" },
+  eth: { stroke: "rgba(96,165,250,0.55)", width: 1.5, dash: "10 4" },
   wifi: { stroke: "rgba(34,211,238,0.45)", width: 1.2, dash: "1 6" },
   tailscale: { stroke: "rgba(52,211,153,0.55)", width: 1.5, dash: "8 6" },
   wireguard: { stroke: "rgba(167,139,250,0.5)", width: 1.3, dash: "6 5" },
@@ -47,25 +50,12 @@ const LINK_STYLES: Record<
 
 const LINK_DOTS: Record<NetworkLinkKind, string> = {
   lan: "bg-slate-400",
+  eth: "bg-blue-400",
   wifi: "bg-cyan-400",
   tailscale: "bg-emerald-400",
   wireguard: "bg-violet-400",
   tunnel: "bg-amber-400",
 };
-
-// Nodes sit on an ellipse around the gateway. The top arc is reserved for the
-// internet link, so devices spread across the remaining 300 degrees.
-function machinePosition(index: number, count: number): { x: number; y: number } {
-  if (count <= 1) return { x: 50, y: 84 };
-  if (count === 2)
-    return index === 0 ? { x: 28, y: 82 } : { x: 72, y: 82 };
-  const angle = 300 + (index * 300) / (count - 1);
-  const radians = (angle * Math.PI) / 180;
-  return {
-    x: 50 + 38 * Math.cos(radians),
-    y: 53 + 31 * Math.sin(radians),
-  };
-}
 
 function connectorPath(from: Point, to: Point) {
   const dx = to.x - from.x;
@@ -127,16 +117,13 @@ export function NetworkMap({
     [machines, networks],
   );
   const hasNetworks = networkNodes.length > 0;
-  const machinePositions = useMemo(
-    () =>
-      new Map(
-        machines.map((machine, index) => [
-          machine.id,
-          machinePosition(index, machines.length),
-        ]),
-      ),
-    [machines],
+  const mapLayout = useMemo(
+    () => resolveMapLayout(machines, networks),
+    [machines, networks],
   );
+  const customLayout = mapLayout.custom;
+  const machinePositions = mapLayout.machines;
+  const networkPositions = mapLayout.networks;
 
   const activeId = hoveredId;
   const hoveredNetwork =
@@ -265,21 +252,24 @@ export function NetworkMap({
       : Boolean(activeId) && !activeChain.has(machine.id);
     const highlighted = isHovered || isNetworkMember;
     const position = machinePositions.get(machine.id) ?? { x: 50, y: 50 };
+    const positionOnCanvas = customLayout || !hasNetworks;
     return (
       <div
         key={machine.id}
         style={
-          hasNetworks
-            ? undefined
-            : {
+          positionOnCanvas
+            ? {
                 left: `${position.x.toFixed(2)}%`,
                 top: `${position.y.toFixed(2)}%`,
               }
+            : undefined
         }
         className={
-          hasNetworks
-            ? "flex min-w-0 items-center justify-center"
-            : "lg:absolute lg:-translate-x-1/2 lg:-translate-y-1/2"
+          customLayout
+            ? "flex min-w-0 items-center justify-center lg:absolute lg:-translate-x-1/2 lg:-translate-y-1/2"
+            : hasNetworks
+              ? "flex min-w-0 items-center justify-center"
+              : "lg:absolute lg:-translate-x-1/2 lg:-translate-y-1/2"
         }
       >
         <button
@@ -395,7 +385,7 @@ export function NetworkMap({
         <div
           ref={mapRef}
           className={`relative mt-8 flex flex-col items-center lg:mt-2 ${
-            hasNetworks ? "" : "lg:block lg:h-[38rem]"
+            hasNetworks && !customLayout ? "" : "lg:block lg:h-[38rem]"
           }`}
         >
           <svg
@@ -403,7 +393,7 @@ export function NetworkMap({
             aria-hidden="true"
           >
             <g className="hidden opacity-40 lg:block">
-              {!hasNetworks && (
+              {!hasNetworks && !customLayout && (
                 <>
                   <ellipse cx="50%" cy="53%" rx="38%" ry="31%" fill="none" stroke="rgba(148,163,184,0.22)" strokeDasharray="2 9" />
                   <ellipse cx="50%" cy="53%" rx="25%" ry="20%" fill="none" stroke="rgba(148,163,184,0.14)" strokeDasharray="2 9" />
@@ -422,20 +412,45 @@ export function NetworkMap({
                   !isActive &&
                   !activeChain.has(link.machineId);
               return (
-                <path
-                  key={link.id}
-                  d={link.d}
-                  fill="none"
-                  stroke={
-                    isActive
-                      ? "rgba(103,232,249,0.9)"
-                      : "rgba(34,211,238,0.45)"
-                  }
-                  strokeWidth={isActive ? 1.8 : 1.25}
-                  strokeDasharray={isActive ? "4 5" : "3 5"}
-                  className="net-wire"
-                  opacity={isDimmed ? 0.25 : 1}
-                />
+                <g key={link.id} opacity={isDimmed ? 0.25 : 1}>
+                  <path
+                    d={link.d}
+                    fill="none"
+                    stroke={
+                      isActive
+                        ? "rgba(103,232,249,0.9)"
+                        : "rgba(34,211,238,0.45)"
+                    }
+                    strokeWidth={isActive ? 1.8 : 1.25}
+                    strokeDasharray={isActive ? "4 5" : "3 5"}
+                    className="net-wire"
+                  />
+                  <circle
+                    r={isActive ? 2.8 : 2}
+                    fill={isActive ? "#a5f3fc" : "rgba(103,232,249,0.9)"}
+                    className="net-packet"
+                  >
+                    <animateMotion
+                      dur={`${3 + (link.networkId % 4) * 0.35}s`}
+                      repeatCount="indefinite"
+                      path={link.d}
+                    />
+                  </circle>
+                  <circle
+                    r={isActive ? 2.8 : 2}
+                    fill={isActive ? "#67e8f9" : "rgba(34,211,238,0.85)"}
+                    className="net-packet"
+                  >
+                    <animateMotion
+                      dur={`${3 + (link.networkId % 4) * 0.35}s`}
+                      repeatCount="indefinite"
+                      path={link.d}
+                      keyPoints="1;0"
+                      keyTimes="0;1"
+                      calcMode="linear"
+                    />
+                  </circle>
+                </g>
               );
             })}
             {links.map((link) => {
@@ -495,20 +510,32 @@ export function NetworkMap({
           </svg>
 
           <div
-            title="Internet and default gateway"
-            className={`relative z-20 flex flex-col items-center gap-1 text-sky-100 ${
-              hasNetworks
-                ? ""
-                : "lg:absolute lg:left-1/2 lg:top-[53%] lg:-translate-x-1/2 lg:-translate-y-1/2"
-            }`}
+            title="Internet (WAN) uplink"
+            style={
+              customLayout
+                ? {
+                    left: `${mapLayout.wan.x}%`,
+                    top: `${mapLayout.wan.y}%`,
+                  }
+                : undefined
+            }
+            className={
+              customLayout
+                ? "z-20 flex flex-col items-center gap-1 text-sky-100 lg:absolute lg:-translate-x-1/2 lg:-translate-y-1/2"
+                : `relative z-20 flex flex-col items-center gap-1 text-sky-100 ${
+                    hasNetworks
+                      ? ""
+                      : "lg:absolute lg:left-1/2 lg:top-[53%] lg:-translate-x-1/2 lg:-translate-y-1/2"
+                  }`
+            }
           >
             <span className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.22em] text-sky-100">
               <Globe size={14} className="shrink-0" />
-              Internet
+              {INTERNET_UPLINK_LABEL}
             </span>
             <span
               ref={routerRef}
-              aria-label="LAN gateway core"
+              aria-label="Internet (WAN) gateway core"
               className="relative flex h-12 w-12 items-center justify-center"
             >
               <span className="absolute -inset-2 rounded-full border border-dashed border-cyan-300/20" />
@@ -521,9 +548,11 @@ export function NetworkMap({
 
           <div
             className={`relative z-10 mt-8 grid w-full grid-cols-2 gap-3 sm:grid-cols-3 ${
-              hasNetworks
-                ? "items-stretch lg:mt-6 lg:grid-cols-4"
-                : "lg:absolute lg:inset-0 lg:mt-0 lg:block"
+              customLayout
+                ? "lg:absolute lg:inset-0 lg:mt-0 lg:block"
+                : hasNetworks
+                  ? "items-stretch lg:mt-6 lg:grid-cols-4"
+                  : "lg:absolute lg:inset-0 lg:mt-0 lg:block"
             }`}
           >
             {machines.map(renderMachine)}
@@ -536,7 +565,11 @@ export function NetworkMap({
           {hasNetworks && (
             <div
               aria-label="Networks"
-              className="relative z-10 mt-8 flex w-full flex-wrap items-start justify-center gap-x-5 gap-y-4 lg:mt-10"
+              className={
+                customLayout
+                  ? "relative z-10 mt-8 flex w-full flex-wrap items-start justify-center gap-x-5 gap-y-4 lg:absolute lg:inset-0 lg:mt-0 lg:block"
+                  : "relative z-10 mt-8 flex w-full flex-wrap items-start justify-center gap-x-5 gap-y-4 lg:mt-10"
+              }
             >
               {networkNodes.map((network) => {
                 const activeNetwork =
@@ -547,10 +580,26 @@ export function NetworkMap({
                   ? hoveredNetwork.id !== network.id
                   : activeId !== undefined &&
                     !network.machineIds.some((id) => activeChain.has(id));
+                const position = networkPositions.get(network.id) ?? {
+                  x: 50,
+                  y: 78,
+                };
                 return (
                   <div
                     key={network.id}
-                    className="flex w-24 flex-col items-center sm:w-28"
+                    style={
+                      customLayout
+                        ? {
+                            left: `${position.x.toFixed(2)}%`,
+                            top: `${position.y.toFixed(2)}%`,
+                          }
+                        : undefined
+                    }
+                    className={
+                      customLayout
+                        ? "flex w-24 flex-col items-center sm:w-28 lg:absolute lg:-translate-x-1/2 lg:-translate-y-1/2"
+                        : "flex w-24 flex-col items-center sm:w-28"
+                    }
                   >
                     <button
                       type="button"
@@ -623,7 +672,7 @@ export function NetworkMap({
                 <span className="inline-flex items-center gap-1 font-mono text-[9px] uppercase tracking-wider text-white/35">
                   <span className={`h-1.5 w-1.5 rounded-full ${LINK_DOTS[activeLink]}`} />
                   {NETWORK_LINK_LABELS[activeLink]} →{" "}
-                  {activeParent?.name ?? "gateway"}
+                  {activeParent?.name ?? INTERNET_UPLINK_LABEL}
                 </span>
                 {activeNetworks.map((network) => (
                   <span

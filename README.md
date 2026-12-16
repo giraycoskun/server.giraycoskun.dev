@@ -9,10 +9,12 @@ A dashboard for the home network, deployed on a single VPS at **[vps.giraycoskun
 - The landing page shows a responsive LAN map: internet above an unnamed gateway core, with every machine orbiting that center. Hovering a node highlights it and previews what it hosts; clicking a node opens that machine's page.
 - **`/machine/:id`** shows a machine's hosted services and projects, its link type and uplink, and links to open each entry. **`/catalog`** lists all services and projects grouped by machine.
 - **Admin → Machines** adds, removes, and reorders machines, attaches services and projects, and sets each machine's uplink. Each machine has a kind (server, desktop, laptop, NAS, gateway, and so on), an optional description, and an optional LAN address that stays admin-only.
-- Machines can connect directly to the central gateway or use another machine as their uplink, with a link type of LAN, Wi-Fi, Tailscale, WireGuard, or Tunnel. This models intermediate gateways and remote links on the map.
-- **Admin → Networks** groups machines into named networks. Assign a machine to one or more networks from its editor in **Machines**; each network appears on the topology map as a dashed square connected by lines to all of its machines. Networks can use a generic, local router, Tailscale, or WARP / WireGuard icon.
+- Machines can connect directly to **Internet (WAN)** or use another machine as their uplink, with a link type of LAN, Eth, Wi-Fi, Tailscale, WireGuard, or Tunnel. This models intermediate gateways and remote links on the map.
+- **Admin → Networks** groups machines into named networks. Assign a machine to one or more networks from its editor in **Machines**; each network appears on the topology map as a dashed square connected by lines to all of its machines, with two-way traffic dots. Networks use a type and icon: Generic, Local router, Tailscale, WireGuard, WARP, or VPN.
+- **Admin → Map** shows the topology on a canvas where machines and networks can be dragged (or moved with the keyboard) to custom positions. Positions are saved in the configuration and applied to the desktop map; **Reset to automatic** clears them.
 - Saving the admin board updates open dashboard tabs immediately, so added, removed, or re-linked nodes appear without a reload.
 - Services and projects are grouped under their machine on the catalog and machine pages; anything unattached appears under **Unassigned**. Projects come before services on the landing, catalog, and machine pages. Each landing section has machine-category tabs (All on top, then hosting machines plus Unassigned), and service cards show both their hosting machine and their deployment label (Docker, systemd, and so on).
+- Services, projects, logos, and favicons can pick a bundled icon or upload a custom SVG/PNG icon (up to 512 KB) from the admin board. Uploaded icons are stored in SQLite, validated, and served from `/icons/`.
 - Social, CV, and website links sit above the network map on the first row, with Bash Commands and All services & projects on the second row. On phones the pills use shorter labels so both rows stay intact.
 - Settings, machines, services, projects, links, branding, and credentials live in one SQLite database on the VPS. Nothing is baked into the build.
 - Private entries require an administrator session, including on LAN and Tailscale. Anonymous visitors see machines that host a visible service or project plus the uplink gateways those entries route through; machine addresses stay admin-only.
@@ -66,10 +68,11 @@ Nothing is written until you confirm **Replace and save**. Review the preview be
 
 | Section | What it changes |
 | --- | --- |
-| General | Dashboard name, browser title, description, owner byline, logo, favicon |
-| Machines | Add, edit, delete, and reorder LAN machines, assign each to one or more networks, attach services and projects, and set each machine's uplink and link type |
-| Networks | Add, edit, delete, and reorder network groups with per-network icons; each appears as a dashed square connected to its machines on the topology map |
-| Services / Projects | Add, edit, delete, reorder, enable/disable, URLs, port, icon, category, hosting machine, visibility |
+| General | Dashboard name, browser title, description, owner byline, logo, favicon, upload custom icons |
+| Machines | Add, edit, delete, and reorder LAN machines, assign each to one or more networks, attach services and projects, and set each machine's uplink and link type (LAN, Eth, Wi-Fi, Tailscale, WireGuard, Tunnel) |
+| Networks | Add, edit, delete, and reorder network groups with per-network types (Generic, Local router, Tailscale, WireGuard, WARP, VPN); each appears as a dashed square connected to its machines on the topology map with two-way traffic |
+| Map | Drag machines and networks to customize desktop topology positions, or reset to the automatic layout; positions are saved with the configuration |
+| Services / Projects | Add, edit, delete, reorder, enable/disable, URLs, port, bundled or uploaded icon, category, hosting machine, visibility |
 | Links | Public social/useful links and their order |
 | Access | Private service hostname, network display, browser reachability checks |
 | Backup | Content export/import, legacy catalog preview, saved-change history |
@@ -157,7 +160,7 @@ docker compose exec dashboard node src/server/manage.ts backup /data/backup.sqli
 docker compose cp dashboard:/data/backup.sqlite ./backup.sqlite
 ```
 
-Before an image upgrade, take a backup. The app checks the schema version on startup and refuses an unknown version rather than modifying it. To restore, stop the app, **delete the leftover `dashboard.sqlite-wal` and `dashboard.sqlite-shm` files before replacing the main file** — a stale WAL can otherwise replay deleted pages over the restored backup — then start the app and confirm the admin login and dashboard. Backups include authentication hashes and private content; protect them.
+Before an image upgrade, take a backup. The app checks the schema version on startup and refuses an unknown version rather than modifying it. To restore, stop the app, **delete the leftover `dashboard.sqlite-wal` and `dashboard.sqlite-shm` files before replacing the main file** — a stale WAL can otherwise replay deleted pages over the restored backup — then start the app and confirm the admin login and dashboard. Backups include authentication hashes, private content, and uploaded icons; protect them.
 
 ## API
 
@@ -170,7 +173,9 @@ Before an image upgrade, take a backup. The app checks the schema version on sta
 | `POST /api/logout` | public, origin-checked | Revoke the current session |
 | `GET/PUT /api/admin/config` | admin | Read/replace the revisioned configuration |
 | `GET /api/admin/history` | admin | Recent saved changes |
-| `GET /api/admin/icons` | admin | Bundled icon keys |
+| `GET /api/admin/icons` | admin | Bundled and uploaded icon keys |
+| `POST /api/admin/icons` | admin | Upload a custom SVG/PNG icon (stored in SQLite) |
+| `GET /icons/:name` | public | Serve an uploaded icon |
 | `GET /api/admin/network` | admin | Runtime LAN/Tailscale/public addresses |
 | `GET /api/admin/export` | admin | Content export |
 | `POST /api/admin/import-preview` | admin | Validate an import without saving |
@@ -222,7 +227,8 @@ The tests cover anonymous field filtering, machine visibility and address privac
 - Anonymous viewers only receive machines that host a visible service or project, or serve as an uplink gateway for one; machine addresses are never included, and gateway-only ancestors expose no description.
 - Services that only have a local address are served to LAN and Tailscale viewers (loopback, RFC 1918, link-local, and the Tailscale `100.64/10` + unique-local ranges) and hidden from the public internet; public entries also expose their local URL to those viewers so "Open locally" works. The client network is the socket address, or the `X-Forwarded-For` chain when `TRUSTED_PROXIES` is set — a spoofable header must never be trusted from an untrusted proxy.
 - The admin board does not run shell commands, install services, or probe arbitrary URLs. Network information is read-only and admin-only.
-- Browser reachability checks are optional and are labelled as reachability from the current browser, not service health. They are disabled by default.
+- Browser reachability checks are optional and are labelled as reachability from the current browser, not service health. They are disabled by default; enabling them makes the page request LAN/Tailscale URLs, so browsers may ask for Local Network Access permission.
+- Icon uploads accept SVG or PNG up to 512 KB. SVG scripts and event handlers are rejected, and uploaded SVGs are served with a sandboxed Content-Security-Policy.
 
 ## Orb setup
 

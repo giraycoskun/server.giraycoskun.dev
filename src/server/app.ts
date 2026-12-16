@@ -3,12 +3,67 @@ import type { Request, Response, NextFunction } from "express";
 import compression from "compression";
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
+import { randomBytes } from "node:crypto";
 import { z, ZodError } from "zod";
-import { configSchema, exportSchema, configCategories, configMachines, configNetworks } from "../data/catalog.ts";
+import {
+  CUSTOM_ICON_PREFIX,
+  MAX_ICON_BYTES,
+  configSchema,
+  exportSchema,
+  configCategories,
+  configMachines,
+  configNetworks,
+} from "../data/catalog.ts";
 import type { DashboardConfig, CatalogEntry, Machine } from "../data/catalog.ts";
 import { Store } from "./store.ts";
 import { getNetworkInfo } from "./network-info.ts";
 import { isLocalNetwork } from "./client-network.ts";
+
+const ICON_NAME = /^[\w-]+\.(svg|png)$/;
+const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const uploadIconSchema = z.object({
+  filename: z.string().trim().min(1).max(200),
+  data: z.string().min(1).max(700_000),
+}).strict();
+
+function validateIconUpload(filename: string, data: string) {
+  const ext = /\.([A-Za-z0-9]+)$/.exec(filename)?.[1].toLowerCase();
+  if (ext !== "svg" && ext !== "png")
+    return { error: "Upload an SVG or PNG icon." } as const;
+  if (!BASE64.test(data))
+    return { error: "The icon file is not valid base64 data." } as const;
+  const content = Buffer.from(data, "base64");
+  if (!content.length)
+    return { error: "The icon file is empty." } as const;
+  if (content.length > MAX_ICON_BYTES)
+    return { error: "Choose an icon smaller than 512 KB." } as const;
+  if (ext === "png") {
+    if (!content.subarray(0, 8).equals(PNG_SIGNATURE))
+      return { error: "The uploaded file is not a valid PNG image." } as const;
+    return { ext, mime: "image/png", content } as const;
+  }
+  const text = content.toString("utf8");
+  if (!Buffer.from(text, "utf8").equals(content) || !/<svg[\s>]/i.test(text))
+    return { error: "The uploaded file is not a valid SVG image." } as const;
+  if (/<\s*script\b|<\s*foreignObject\b|<!ENTITY\b|javascript\s*:|[\s"'/]on[a-z]+\s*=/i.test(text))
+    return {
+      error: "SVG icons cannot contain scripts or event handlers.",
+    } as const;
+  return { ext, mime: "image/svg+xml", content } as const;
+}
+
+function iconBaseName(filename: string) {
+  return (
+    filename
+      .replace(/\.[^.]+$/, "")
+      .toLowerCase()
+      .normalize("NFKD")
+      .replace(/[^\w-]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 40) || "icon"
+  );
+}
 
 export function createApp(
   store: Store,
@@ -18,9 +73,13 @@ export function createApp(
   const origin = new URL(options.origin).origin;
   const secure = origin.startsWith("https:");
   const cookieName = secure ? "__Host-dashboard" : "dashboard";
-  const icons = readdirSync(resolve("public"))
-    .filter((file) => /^[\w-]+\.(svg|png)$/.test(file))
+  const bundledIcons = readdirSync(resolve("public"))
+    .filter((file) => ICON_NAME.test(file))
     .sort();
+  const listIcons = () => [
+    ...bundledIcons,
+    ...store.iconNames().filter((name) => !bundledIcons.includes(name)),
+  ];
   const cookie = (req: Request) =>
     req.headers.cookie
       ?.split(";")
@@ -131,7 +190,7 @@ export function createApp(
       ...config.services.map((entry) => entry.icon),
       ...config.projects.map((entry) => entry.icon),
     ];
-    if (used.some((icon) => !icons.includes(icon)))
+    if (used.some((icon) => !bundledIcons.includes(icon) && !store.hasIcon(icon)))
       throw new Error("UNKNOWN_ICON");
     return config;
   };
@@ -340,7 +399,21 @@ export function createApp(
     };
   };
   app.get("/api/admin/config", (_req, res) => res.json(adminRecord()));
-  app.get("/api/admin/icons", (_req, res) => res.json(icons));
+  app.get("/api/admin/icons", (_req, res) => res.json(listIcons()));
+  app.post("/api/admin/icons", (req, res) => {
+    const { filename, data } = uploadIconSchema.parse(req.body);
+    const parsed = validateIconUpload(filename, data);
+    if ("error" in parsed) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    let name: string;
+    do {
+      name = `${CUSTOM_ICON_PREFIX}${iconBaseName(filename)}-${randomBytes(6).toString("hex")}.${parsed.ext}`;
+    } while (store.hasIcon(name));
+    store.addIcon(name, parsed.mime, parsed.content);
+    res.status(201).json({ name });
+  });
   app.get("/api/admin/history", (_req, res) => res.json(store.history()));
   app.get("/api/admin/network", async (_req, res) =>
     res.json(await getNetworkInfo()),
@@ -416,6 +489,32 @@ export function createApp(
   // Never serve an obsolete address snapshot, including after a deployment upgrade.
   app.get(["/network-info", "/network-info.json"], (_req, res) => {
     res.sendStatus(404);
+  });
+  // Uploaded icons are stored in the database, not on disk. They are public
+  // assets referenced by visible entries; SVG responses are sandboxed so a
+  // directly opened file cannot run scripts on this origin.
+  app.get("/icons/:file", (req, res, next) => {
+    const name = req.params.file;
+    if (!ICON_NAME.test(name)) {
+      next();
+      return;
+    }
+    const icon = store.getIcon(name);
+    if (!icon) {
+      next();
+      return;
+    }
+    res.set({
+      "Content-Type": icon.mime,
+      "Cache-Control": "public, max-age=604800",
+      ...(icon.mime === "image/svg+xml"
+        ? {
+            "Content-Security-Policy":
+              "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+          }
+        : {}),
+    });
+    res.send(icon.content);
   });
   if (options.staticDir) {
     // Hashed build assets never change under the same name; cache them hard so
@@ -494,7 +593,9 @@ export function createApp(
         return;
       }
       if (error.message === "UNKNOWN_ICON") {
-        res.status(400).json({ error: "Choose a bundled icon." });
+        res
+          .status(400)
+          .json({ error: "Choose a bundled or uploaded icon." });
         return;
       }
       if (error.status === 400 || error.status === 413) {

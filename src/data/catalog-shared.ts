@@ -2,6 +2,16 @@
 // zod and any server-only imports so browser chunks do not bundle validation.
 export const DEFAULT_CATEGORIES = ["docker", "systemd"];
 
+// Uploaded icons are stored in SQLite under a generated `custom-…` filename
+// and served from /icons/; bundled icons in public/ stay at the root.
+export const CUSTOM_ICON_PREFIX = "custom-";
+export const MAX_ICON_BYTES = 512 * 1024;
+export const INTERNET_UPLINK_LABEL = "Internet (WAN)";
+
+export function iconUrl(icon: string) {
+  return icon.startsWith(CUSTOM_ICON_PREFIX) ? `/icons/${icon}` : `/${icon}`;
+}
+
 export const MACHINE_KINDS = [
   "server",
   "desktop",
@@ -40,6 +50,7 @@ export function machineKindLabel(kind: MachineKind) {
 
 export const NETWORK_LINK_KINDS = [
   "lan",
+  "eth",
   "wifi",
   "tailscale",
   "wireguard",
@@ -50,6 +61,7 @@ export type NetworkLinkKind = (typeof NETWORK_LINK_KINDS)[number];
 
 export const NETWORK_LINK_LABELS: Record<NetworkLinkKind, string> = {
   lan: "LAN",
+  eth: "Eth",
   wifi: "Wi-Fi",
   tailscale: "Tailscale",
   wireguard: "WireGuard",
@@ -60,7 +72,9 @@ export const NETWORK_KINDS = [
   "generic",
   "router",
   "tailscale",
+  "wireguard",
   "warp",
+  "vpn",
 ] as const;
 
 export type NetworkKind = (typeof NETWORK_KINDS)[number];
@@ -69,18 +83,26 @@ export const NETWORK_KIND_LABELS: Record<NetworkKind, string> = {
   generic: "Generic",
   router: "Local router",
   tailscale: "Tailscale",
-  warp: "WARP / WireGuard",
+  wireguard: "WireGuard",
+  warp: "WARP",
+  vpn: "VPN",
 };
 
 export function networkKindLabel(kind: NetworkKind) {
   return NETWORK_KIND_LABELS[kind] ?? NETWORK_KIND_LABELS.generic;
 }
 
+export type MapPosition = {
+  x: number;
+  y: number;
+};
+
 export type Network = {
   id: number;
   name: string;
   kind: NetworkKind;
   description?: string;
+  mapPosition?: MapPosition;
 };
 
 export type Machine = {
@@ -92,6 +114,7 @@ export type Machine = {
   networkIds: number[];
   uplinkId?: number;
   link: NetworkLinkKind;
+  mapPosition?: MapPosition;
 };
 
 export type CatalogEntry = {

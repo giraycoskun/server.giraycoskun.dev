@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { getAppData, useDashboard } from "../data/data.ts";
 import {
+  INTERNET_UPLINK_LABEL,
   NETWORK_LINK_LABELS,
   machineKindLabel,
 } from "../data/catalog-shared.ts";
@@ -146,7 +147,7 @@ export default function MachinePage() {
           <div className="mt-4 flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase tracking-wider">
             <span className="rounded-md border border-white/10 bg-white/[0.03] px-2.5 py-1 text-white/45">
               {NETWORK_LINK_LABELS[machine.link ?? "lan"]} →{" "}
-              {parent?.name ?? "gateway"}
+              {parent?.name ?? INTERNET_UPLINK_LABEL}
             </span>
             <span className="rounded-md border border-white/10 bg-white/[0.03] px-2.5 py-1 text-white/45">
               <b className="text-white">{hostedServices.length}</b> services

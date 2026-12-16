@@ -8,7 +8,9 @@ import {
 import type { DashboardConfig } from "./catalog-shared.ts";
 
 export {
+  CUSTOM_ICON_PREFIX,
   DEFAULT_CATEGORIES,
+  MAX_ICON_BYTES,
   MACHINE_KIND_LABELS,
   MACHINE_KINDS,
   NETWORK_KIND_LABELS,
@@ -28,6 +30,7 @@ export type {
   DashboardData,
   Machine,
   MachineKind,
+  MapPosition,
   Network,
   NetworkKind,
   NetworkLinkKind,
@@ -35,6 +38,12 @@ export type {
 
 const text = (max: number) => z.string().trim().max(max);
 const icon = text(100).regex(/^[\w-]+\.(svg|png)$/);
+const mapPosition = z
+  .object({
+    x: z.number().min(0).max(100),
+    y: z.number().min(0).max(100),
+  })
+  .strict();
 const url = text(2048).refine((value) => {
   if (!value) return true;
   if (/[\s\\]/.test(value)) return false;
@@ -57,6 +66,7 @@ export const networkSchema = z.object({
   name: text(80).min(1),
   kind: z.enum(NETWORK_KINDS).default("generic"),
   description: text(300).optional(),
+  mapPosition: mapPosition.optional(),
 }).strict();
 
 export const machineSchema = z.object({
@@ -76,10 +86,11 @@ export const machineSchema = z.object({
       "Network assignments must be unique.",
     )
     .default([]),
-  // Uplink is the central gateway when omitted, or another machine to model
+  // Uplink is Internet (WAN) when omitted, or another machine to model
   // an intermediate gateway / tunnel hop.
   uplinkId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
   link: z.enum(NETWORK_LINK_KINDS).default("lan"),
+  mapPosition: mapPosition.optional(),
 }).strict();
 
 export const entrySchema = z.object({

@@ -1,4 +1,5 @@
 import { ExternalLink, House } from "lucide-react";
+import { iconUrl } from "../data/catalog-shared.ts";
 import type { CatalogEntry } from "../data/data.ts";
 
 export function AccessLinks({ kind, localUrl, externalUrl }: { kind: "project" | "service" } & Pick<CatalogEntry, "localUrl" | "externalUrl">) {
@@ -37,7 +38,7 @@ export function CatalogIcon({
 }) {
   return (
     <img
-      src={`/${icon}`}
+      src={iconUrl(icon)}
       alt=""
       loading="lazy"
       decoding="async"

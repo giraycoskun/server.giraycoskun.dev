@@ -7,6 +7,7 @@ import {
   Settings,
 } from "lucide-react";
 import { getAppData, useDashboard } from "./data/data.ts";
+import { iconUrl } from "./data/catalog-shared.ts";
 import type { CatalogEntry, Machine } from "./data/catalog-shared.ts";
 import { MachineIcon } from "./components/machine-icon.tsx";
 import { MACHINE_TINTS } from "./components/machine-visuals.ts";
@@ -261,7 +262,7 @@ function HomeServerLanding() {
           <div className="inline-block max-w-full text-left">
             <h1 className="flex items-center gap-2 text-3xl font-extrabold leading-tight tracking-tight text-white drop-shadow-lg sm:gap-3 sm:text-5xl md:text-6xl">
               <img
-                src={`/${settings.logo}`}
+                src={iconUrl(settings.logo)}
                 alt="server icon"
                 className="h-9 w-9 shrink-0 sm:h-14 sm:w-14"
               />

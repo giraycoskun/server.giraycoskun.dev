@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { configMachines, configNetworks } from "./catalog-shared.ts";
+import { configMachines, configNetworks, iconUrl } from "./catalog-shared.ts";
 import type { DashboardData, DashboardConfig, CatalogEntry } from "./catalog-shared.ts";
 
 export class ApiError extends Error {
@@ -86,7 +86,7 @@ export function useDashboard() {
   useEffect(() => {
     if (!data) return;
     document.title = data.config.settings.title;
-    document.querySelector<HTMLLinkElement>('link[rel="icon"]')!.href = `/${data.config.settings.favicon}`;
+    document.querySelector<HTMLLinkElement>('link[rel="icon"]')!.href = iconUrl(data.config.settings.favicon);
   }, [data]);
   return { data, error, reload: load };
 }

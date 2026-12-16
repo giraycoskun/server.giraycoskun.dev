@@ -24,7 +24,7 @@ export class Store {
     this.db = new DatabaseSync(path);
     this.db.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;");
     const version = this.db.prepare("PRAGMA user_version").get()?.user_version;
-    if (version !== 0 && version !== 1)
+    if (version !== 0 && version !== 1 && version !== 2)
       throw new Error(
         "Unsupported database schema; restore a compatible backup.",
       );
@@ -35,6 +35,12 @@ export class Store {
         CREATE TABLE sessions (hash TEXT PRIMARY KEY, expires INTEGER NOT NULL);
         CREATE TABLE history (revision INTEGER PRIMARY KEY, at TEXT NOT NULL, actor TEXT NOT NULL, summary TEXT NOT NULL);
         PRAGMA user_version=1;
+        COMMIT;`);
+    }
+    if (version < 2) {
+      this.db.exec(`BEGIN IMMEDIATE;
+        CREATE TABLE icons (name TEXT PRIMARY KEY, mime TEXT NOT NULL, content BLOB NOT NULL, created_at TEXT NOT NULL);
+        PRAGMA user_version=2;
         COMMIT;`);
     }
     this.db
@@ -135,6 +141,32 @@ export class Store {
 
   logout(token: string) {
     this.db.prepare("DELETE FROM sessions WHERE hash=?").run(tokenHash(token));
+  }
+  addIcon(name: string, mime: string, content: Buffer) {
+    this.db
+      .prepare("INSERT INTO icons VALUES (?, ?, ?, ?)")
+      .run(name, mime, content, new Date().toISOString());
+  }
+  getIcon(name: string) {
+    const row = this.db
+      .prepare("SELECT mime, content FROM icons WHERE name=?")
+      .get(name);
+    if (!row) return null;
+    return {
+      mime: row.mime as string,
+      content: Buffer.from(row.content as Uint8Array),
+    };
+  }
+  iconNames() {
+    return this.db
+      .prepare("SELECT name FROM icons ORDER BY name")
+      .all()
+      .map((row) => row.name as string);
+  }
+  hasIcon(name: string) {
+    return Boolean(
+      this.db.prepare("SELECT name FROM icons WHERE name=?").get(name),
+    );
   }
   history() {
     return this.db

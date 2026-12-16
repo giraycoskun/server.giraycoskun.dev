@@ -460,6 +460,216 @@ test("atomic saves reject stale revisions and unsafe data without changing saved
   assert.equal(history[0].revision, 2);
 });
 
+test("custom icons upload to the database, validate, save on entries, and serve publicly", async (t) => {
+  const app = await instance(t);
+  const cookie = await app.login();
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>';
+  const svgData = Buffer.from(svg).toString("base64");
+  // 1x1 transparent PNG.
+  const pngData =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  assert.equal(
+    (
+      await app.send(
+        "/api/admin/icons",
+        { filename: "my-icon.svg", data: svgData },
+        "",
+      )
+    ).status,
+    401,
+  );
+  assert.equal(
+    (
+      await app.send(
+        "/api/admin/icons",
+        { filename: "my-icon.svg", data: svgData },
+        cookie,
+        "POST",
+        "https://attacker.example.test",
+      )
+    ).status,
+    403,
+  );
+  for (const body of [
+    { filename: "my-icon.gif", data: svgData },
+    { filename: "my-icon.png", data: svgData },
+    {
+      filename: "my-icon.svg",
+      data: Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+      ).toString("base64"),
+    },
+    { filename: "my-icon.svg", data: "not base64!" },
+    {
+      filename: "my-icon.svg",
+      data: Buffer.alloc(512 * 1024 + 1, 0x20).toString("base64"),
+    },
+  ]) {
+    assert.equal(
+      (await app.send("/api/admin/icons", body, cookie)).status,
+      400,
+      body.filename,
+    );
+  }
+  const uploadSvg = await app.send(
+    "/api/admin/icons",
+    { filename: "My Icon.svg", data: svgData },
+    cookie,
+  );
+  assert.equal(uploadSvg.status, 201);
+  const { name: svgName } = await uploadSvg.json();
+  assert.match(svgName, /^custom-my-icon-[0-9a-f]{12}\.svg$/);
+  const uploadPng = await app.send(
+    "/api/admin/icons",
+    { filename: "pixel.png", data: pngData },
+    cookie,
+  );
+  assert.equal(uploadPng.status, 201);
+  const { name: pngName } = await uploadPng.json();
+  assert.match(pngName, /^custom-pixel-[0-9a-f]{12}\.png$/);
+
+  const icons: string[] = await (
+    await app.request("/api/admin/icons", { headers: { Cookie: cookie } })
+  ).json();
+  assert.ok(icons.includes("server.svg"));
+  assert.ok(icons.includes(svgName));
+  assert.ok(icons.includes(pngName));
+
+  const svgResponse = await app.request(`/icons/${svgName}`);
+  assert.equal(svgResponse.status, 200);
+  assert.equal(svgResponse.headers.get("content-type"), "image/svg+xml");
+  assert.match(
+    svgResponse.headers.get("cache-control")!,
+    /public, max-age=604800/,
+  );
+  assert.match(svgResponse.headers.get("content-security-policy")!, /sandbox/);
+  assert.equal(await svgResponse.text(), svg);
+  const pngResponse = await app.request(`/icons/${pngName}`);
+  assert.equal(pngResponse.status, 200);
+  assert.equal(pngResponse.headers.get("content-type"), "image/png");
+  assert.equal(
+    Buffer.from(await pngResponse.arrayBuffer()).toString("base64"),
+    pngData,
+  );
+  assert.equal((await app.request("/icons/custom-missing.svg")).status, 404);
+
+  const record = await app.read(cookie);
+  const config = structuredClone(record.config);
+  config.services = [
+    {
+      id: 1,
+      title: "Custom service",
+      icon: svgName,
+      visibility: "public",
+      enabled: true,
+      externalUrl: "https://custom.example.test",
+    },
+  ];
+  config.projects = [
+    {
+      id: 1,
+      title: "Custom project",
+      icon: pngName,
+      visibility: "summary",
+      enabled: true,
+    },
+  ];
+  assert.equal(
+    (
+      await app.send(
+        "/api/admin/config",
+        { revision: record.revision, config },
+        cookie,
+        "PUT",
+      )
+    ).status,
+    200,
+  );
+  const dashboard: DashboardData = await (
+    await app.request("/api/dashboard")
+  ).json();
+  assert.equal(dashboard.config.services[0].icon, svgName);
+  assert.equal(dashboard.config.projects[0].icon, pngName);
+
+  const missing = structuredClone(config);
+  missing.services[0].icon = "custom-missing.svg";
+  assert.equal(
+    (
+      await app.send(
+        "/api/admin/config",
+        { revision: record.revision + 1, config: missing },
+        cookie,
+        "PUT",
+      )
+    ).status,
+    400,
+  );
+});
+
+test("eth links and wireguard, warp, and vpn network types are accepted", async (t) => {
+  const app = await instance(t);
+  const cookie = await app.login();
+  const record = await app.read(cookie);
+  const config = structuredClone(record.config);
+  config.networks = [
+    {
+      id: 1,
+      name: "wg",
+      kind: "wireguard",
+      mapPosition: { x: 25.5, y: 80 },
+    },
+    { id: 2, name: "warp", kind: "warp" },
+    { id: 3, name: "vpn", kind: "vpn" },
+  ];
+  config.machines = [
+    {
+      id: 1,
+      name: "wired",
+      kind: "server",
+      link: "eth",
+      networkIds: [1, 2, 3],
+      mapPosition: { x: 60, y: 40.5 },
+    },
+  ];
+  assert.equal(
+    (
+      await app.send(
+        "/api/admin/config",
+        { revision: record.revision, config },
+        cookie,
+        "PUT",
+      )
+    ).status,
+    200,
+  );
+  const saved = await app.read(cookie);
+  assert.equal(saved.config.machines[0].link, "eth");
+  assert.deepEqual(saved.config.machines[0].mapPosition, { x: 60, y: 40.5 });
+  assert.deepEqual(saved.config.networks[0].mapPosition, { x: 25.5, y: 80 });
+  for (const mapPosition of [
+    { x: -1, y: 50 },
+    { x: 50, y: 101 },
+    { x: "50", y: 50 },
+  ]) {
+    const invalid = structuredClone(saved.config);
+    invalid.machines[0] = {
+      ...invalid.machines[0],
+      mapPosition: mapPosition as { x: number; y: number },
+    };
+    assert.equal(
+      (
+        await app.send(
+          "/api/admin/config",
+          { revision: saved.revision, config: invalid },
+          cookie,
+          "PUT",
+        )
+      ).status,
+      400,
+    );
+  }
+});
+
 test("categories are validated and pre-category configs fall back to the initial set", async (t) => {
   const app = await instance(t);
   const cookie = await app.login();
@@ -625,6 +835,17 @@ test("separate instances, restarts, and a consistent database restore preserve i
   assert.equal(homeData.config.settings.name, "localhost");
   assert.equal(homeData.config.settings.description, "");
   assert.notEqual(homeData.instanceId, record.instanceId);
+  const iconSvg = '<svg xmlns="http://www.w3.org/2000/svg" />';
+  const iconUpload = await stabi.send(
+    "/api/admin/icons",
+    {
+      filename: "stabi.svg",
+      data: Buffer.from(iconSvg).toString("base64"),
+    },
+    cookie,
+  );
+  assert.equal(iconUpload.status, 201);
+  const { name: iconName } = await iconUpload.json();
   const backupPath = join(stabi.dir, "backup.sqlite");
   await backup(stabi.store.db, backupPath);
   await stabi.close();
@@ -647,6 +868,9 @@ test("separate instances, restarts, and a consistent database restore preserve i
         .status,
       200,
     );
+    const iconResponse = await app.request(`/icons/${iconName}`);
+    assert.equal(iconResponse.status, 200);
+    assert.equal(await iconResponse.text(), iconSvg);
   }
 });
 
