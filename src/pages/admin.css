@@ -579,6 +579,62 @@
   font-size: 12px;
   overflow-wrap: anywhere;
 }
+.admin-monitoring-preview {
+  border-top: 1px solid #303e57;
+  margin-top: 28px;
+  padding-top: 24px;
+}
+.admin-monitoring-summary {
+  margin: 0 0 16px;
+  color: #a8b6ce;
+  font-size: 12px;
+}
+.admin-monitoring-group {
+  margin-top: 20px;
+}
+.admin-monitoring-group h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  font-size: 14px;
+}
+.admin-monitoring-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid #303e57;
+  border-radius: 8px;
+}
+.admin-monitoring-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-top: 1px solid #303e57;
+  padding: 10px 12px;
+}
+.admin-monitoring-list li:first-child {
+  border-top: 0;
+}
+.admin-monitoring-list li > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.admin-monitoring-list strong {
+  font-size: 13px;
+}
+.admin-monitoring-list small {
+  color: #a8b6ce;
+  font-size: 12px;
+}
+.admin-monitoring-none {
+  color: #a8b6ce;
+  font-size: 12px;
+}
 .admin-import {
   border: 1px solid #8278d5;
   border-radius: 8px;

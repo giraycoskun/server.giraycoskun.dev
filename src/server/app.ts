@@ -358,6 +358,25 @@ export function createApp(
     res.status(201).json({ name });
   });
   app.get("/api/admin/history", (_req, res) => res.json(store.history()));
+  app.get("/api/admin/monitoring", async (_req, res) => {
+    const config = store.read().config;
+    const settings = config.monitoring.uptimeKuma;
+    const monitors = await getUptimeKumaMonitors(settings);
+    const summarize = (entries: CatalogEntry[]) =>
+      attachMonitorStatuses(entries, monitors).map((entry) => ({
+        id: entry.id,
+        title: entry.title,
+        enabled: entry.enabled,
+        monitorStatus: entry.monitorStatus ?? null,
+      }));
+    res.json({
+      enabled: settings.enabled,
+      configured: Boolean(settings.url && settings.slug),
+      monitors: monitors.map(({ id, name, state }) => ({ id, name, state })),
+      services: summarize(config.services),
+      projects: summarize(config.projects),
+    });
+  });
   app.put("/api/admin/config", (req, res) => {
     const { revision, config, imported } = z
       .object({

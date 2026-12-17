@@ -30,6 +30,7 @@ import {
   iconUrl,
   machineKindLabel,
   networkKindLabel,
+  parseUptimeKumaStatusPageUrl,
 } from "../data/catalog-shared.ts";
 import type {
   CatalogEntry,
@@ -37,6 +38,8 @@ import type {
   DashboardConfig,
   Machine,
   MapPosition,
+  MonitorState,
+  MonitorStatus,
   Network,
 } from "../data/catalog-shared.ts";
 import {
@@ -47,6 +50,7 @@ import {
 } from "../data/map-layout.ts";
 import { MachineIcon } from "../components/machine-icon.tsx";
 import { MACHINE_RINGS } from "../components/machine-visuals.ts";
+import { MonitorStatusBadge } from "../components/monitor-status-badge.tsx";
 import { NetworkKindIcon } from "../components/network-icon.tsx";
 import "./admin.css";
 
@@ -66,6 +70,19 @@ type History = {
   actor: string;
   summary: string;
 }[];
+type MonitoringPreviewEntry = {
+  id: number;
+  title: string;
+  enabled: boolean;
+  monitorStatus: MonitorStatus | null;
+};
+type MonitoringPreview = {
+  enabled: boolean;
+  configured: boolean;
+  monitors: { id: number; name: string; state: MonitorState }[];
+  services: MonitoringPreviewEntry[];
+  projects: MonitoringPreviewEntry[];
+};
 
 function Field({
   label,
@@ -1475,6 +1492,54 @@ function EntryEditor({
   );
 }
 
+function MonitoringEntriesList({
+  title,
+  entries,
+  live,
+}: {
+  title: string;
+  entries: MonitoringPreviewEntry[];
+  live: boolean;
+}) {
+  return (
+    <section className="admin-monitoring-group" aria-label={title}>
+      <h4>
+        {title} <span className="admin-tag">{entries.length}</span>
+      </h4>
+      {entries.length ? (
+        <ul className="admin-monitoring-list">
+          {entries.map((entry) => (
+            <li key={entry.id}>
+              <div>
+                <strong>
+                  {entry.title}
+                  {!entry.enabled ? " (disabled)" : ""}
+                </strong>
+                {entry.monitorStatus && (
+                  <small>
+                    Uptime Kuma monitor: {entry.monitorStatus.monitor}
+                  </small>
+                )}
+              </div>
+              {!entry.enabled ? (
+                <span className="admin-monitoring-none">Disabled</span>
+              ) : entry.monitorStatus ? (
+                <MonitorStatusBadge status={entry.monitorStatus} />
+              ) : (
+                <span className="admin-monitoring-none">
+                  {live ? "No monitor matched" : "Not monitored"}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="admin-empty">No {title.toLowerCase()} configured.</p>
+      )}
+    </section>
+  );
+}
+
 export default function AdminPage() {
   const [session, setSession] = useState<{
     authenticated: boolean;
@@ -1490,6 +1555,8 @@ export default function AdminPage() {
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<DashboardConfig>();
   const [history, setHistory] = useState<History>([]);
+  const [monitoringPreview, setMonitoringPreview] =
+    useState<MonitoringPreview>();
   const dirty = JSON.stringify(record?.config) !== JSON.stringify(draft);
 
   const fail = useCallback((error: unknown) => {
@@ -1500,6 +1567,7 @@ export default function AdminPage() {
       setDraft(undefined);
       setPreview(undefined);
       setHistory([]);
+      setMonitoringPreview(undefined);
     }
   }, []);
   const uploadIcon = useCallback(
@@ -1558,9 +1626,20 @@ export default function AdminPage() {
         .catch(fail),
     [fail],
   );
+  const loadMonitoring = useCallback(
+    () =>
+      api<MonitoringPreview>("/admin/monitoring")
+        .then(setMonitoringPreview)
+        .catch(fail),
+    [fail],
+  );
   useEffect(() => {
     void load();
   }, [load]);
+  useEffect(() => {
+    if (session?.authenticated && tab === "Monitoring")
+      void loadMonitoring();
+  }, [session?.authenticated, tab, record?.revision, loadMonitoring]);
   useEffect(() => {
     const beforeUnload = (event: BeforeUnloadEvent) => {
       if (dirty) event.preventDefault();
@@ -1729,6 +1808,7 @@ export default function AdminPage() {
                   setDraft(undefined);
                   setPreview(undefined);
                   setHistory([]);
+                  setMonitoringPreview(undefined);
                   setError("");
                   setNotice("");
                 } catch (error) {
@@ -2119,11 +2199,17 @@ export default function AdminPage() {
                 <div className="admin-grid">
                   <Field
                     label="Uptime Kuma URL"
-                    hint="Base URL of the Uptime Kuma instance, e.g. https://status.example.com."
+                    hint="Base URL of the Uptime Kuma instance, e.g. https://status.example.com. Pasting a full /status/<slug> page URL fills both fields."
                   >
                     <input
                       value={draft.monitoring.uptimeKuma.url}
-                      onChange={(e) => setUptimeKuma({ url: e.target.value })}
+                      onChange={(e) => {
+                        const parsed = parseUptimeKumaStatusPageUrl(
+                          e.target.value,
+                        );
+                        if (parsed) setUptimeKuma(parsed);
+                        else setUptimeKuma({ url: e.target.value });
+                      }}
                       placeholder="https://status.example.com"
                     />
                   </Field>
@@ -2144,6 +2230,64 @@ export default function AdminPage() {
                   entry titles. Results are cached on the server for 30 seconds.
                   Private entries keep their status hidden with the entry.
                 </p>
+                <div className="admin-monitoring-preview">
+                  <div className="admin-section-heading">
+                    <div>
+                      <h3>Service monitoring labels</h3>
+                      <p>
+                        Saved Uptime Kuma labels for services and projects. Save
+                        changes before refreshing this preview.
+                      </p>
+                    </div>
+                  </div>
+                  {!monitoringPreview ? (
+                    <p className="admin-empty">Reading monitoring labels…</p>
+                  ) : (
+                    <>
+                      {(!monitoringPreview.enabled ||
+                        !monitoringPreview.configured) && (
+                        <p className="admin-note">
+                          Monitoring is disabled or missing its URL or slug. Save
+                          a valid URL and slug to read labels from Uptime Kuma.
+                        </p>
+                      )}
+                      {monitoringPreview.enabled &&
+                        monitoringPreview.configured &&
+                        monitoringPreview.monitors.length === 0 && (
+                          <p className="admin-note">
+                            No public monitors were returned. Check the Uptime
+                            Kuma URL, slug, and that the status page is published.
+                          </p>
+                        )}
+                      {monitoringPreview.enabled &&
+                        monitoringPreview.configured && (
+                          <p className="admin-monitoring-summary">
+                            {monitoringPreview.monitors.length}{" "}
+                            {monitoringPreview.monitors.length === 1
+                              ? "public monitor"
+                              : "public monitors"}{" "}
+                            read from Uptime Kuma
+                          </p>
+                        )}
+                      <MonitoringEntriesList
+                        title="Services"
+                        entries={monitoringPreview.services}
+                        live={
+                          monitoringPreview.enabled &&
+                          monitoringPreview.configured
+                        }
+                      />
+                      <MonitoringEntriesList
+                        title="Projects"
+                        entries={monitoringPreview.projects}
+                        live={
+                          monitoringPreview.enabled &&
+                          monitoringPreview.configured
+                        }
+                      />
+                    </>
+                  )}
+                </div>
               </>
             )}
             {tab === "Backup" && (

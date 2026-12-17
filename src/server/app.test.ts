@@ -16,6 +16,7 @@ import type {
   CatalogEntry,
 } from "../data/catalog.ts";
 import { emptyConfig, DEFAULT_CATEGORIES } from "../data/catalog.ts";
+import { parseUptimeKumaStatusPageUrl } from "../data/catalog-shared.ts";
 
 const origin = "https://dashboard.example.test";
 async function instance(
@@ -173,7 +174,14 @@ test("anonymous reads omit private metadata and every local endpoint; authentica
     privateData.config.services[0].localUrl,
     "http://{host}:9123/private",
   );
-  for (const route of ["config", "export", "history", "icons", "legacy-preview"])
+  for (const route of [
+    "config",
+    "export",
+    "history",
+    "icons",
+    "monitoring",
+    "legacy-preview",
+  ])
     assert.equal((await app.request(`/api/admin/${route}`)).status, 401);
   // The removed network-address probe is gone for signed-in admins too.
   assert.equal(
@@ -761,6 +769,30 @@ test("removed settings flags are dropped and missing monitoring settings are nor
   });
 });
 
+test("Uptime Kuma status page URLs parse into a base URL and slug", () => {
+  assert.deepEqual(
+    parseUptimeKumaStatusPageUrl(
+      "https://uptime.vps.giraycoskun.dev/status/services",
+    ),
+    { url: "https://uptime.vps.giraycoskun.dev", slug: "services" },
+  );
+  assert.deepEqual(
+    parseUptimeKumaStatusPageUrl(
+      "https://example.com/uptime/status/homelab/?from=bookmark#top",
+    ),
+    { url: "https://example.com/uptime", slug: "homelab" },
+  );
+  assert.equal(parseUptimeKumaStatusPageUrl("https://status.example.com"), undefined);
+  assert.equal(
+    parseUptimeKumaStatusPageUrl("https://status.example.com/status/bad%20slug"),
+    undefined,
+  );
+  assert.equal(
+    parseUptimeKumaStatusPageUrl("ftp://status.example.com/status/services"),
+    undefined,
+  );
+});
+
 test("Uptime Kuma status-page monitors attach to visible entries and are cached", async (t) => {
   let statusPageRequests = 0;
   let heartbeatRequests = 0;
@@ -952,6 +984,65 @@ test("Uptime Kuma status-page monitors attach to visible entries and are cached"
   );
   assert.equal(statusPageRequests, 1);
   assert.equal(heartbeatRequests, 1);
+
+  const preview = await (
+    await app.request("/api/admin/monitoring", {
+      headers: { Cookie: cookie },
+    })
+  ).json();
+  assert.equal(preview.enabled, true);
+  assert.equal(preview.configured, true);
+  assert.deepEqual(
+    preview.monitors.map((monitor: { name: string; state: string }) => [
+      monitor.name,
+      monitor.state,
+    ]),
+    [
+      ["Jellyfin", "down"],
+      ["Private Vault", "pending"],
+      ["Grafana", "up"],
+      ["No Beat", "pending"],
+    ],
+  );
+  const previewServices = new Map(
+    preview.services.map((entry: { id: number }) => [entry.id, entry]),
+  );
+  assert.deepEqual(previewServices.get(1), {
+    id: 1,
+    title: "Jellyfin",
+    enabled: true,
+    monitorStatus: { state: "down", monitor: "Jellyfin" },
+  });
+  assert.deepEqual(previewServices.get(2), {
+    id: 2,
+    title: "Metrics",
+    enabled: true,
+    monitorStatus: { state: "up", monitor: "Grafana" },
+  });
+  assert.deepEqual(previewServices.get(3), {
+    id: 3,
+    title: "Private Vault",
+    enabled: true,
+    monitorStatus: { state: "pending", monitor: "Private Vault" },
+  });
+  assert.deepEqual(previewServices.get(4), {
+    id: 4,
+    title: "No Beat",
+    enabled: true,
+    monitorStatus: { state: "pending", monitor: "No Beat" },
+  });
+  assert.deepEqual(previewServices.get(5), {
+    id: 5,
+    title: "Unmonitored",
+    enabled: true,
+    monitorStatus: null,
+  });
+  assert.deepEqual(preview.projects[0], {
+    id: 1,
+    title: "Jellyfin",
+    enabled: true,
+    monitorStatus: { state: "down", monitor: "Jellyfin" },
+  });
 });
 
 test("Uptime Kuma monitoring validates settings and hides statuses when upstream fails", async (t) => {
@@ -1014,6 +1105,15 @@ test("Uptime Kuma monitoring validates settings and hides statuses when upstream
   assert.equal(response.status, 200);
   const data: DashboardData = await response.json();
   assert.equal(data.config.services[0].monitorStatus, undefined);
+  const preview = await (
+    await app.request("/api/admin/monitoring", {
+      headers: { Cookie: cookie },
+    })
+  ).json();
+  assert.equal(preview.enabled, true);
+  assert.equal(preview.configured, true);
+  assert.deepEqual(preview.monitors, []);
+  assert.deepEqual(preview.services[0].monitorStatus, null);
 });
 
 test("legacy preview preserves both ID namespaces; import and export never include credentials", async (t) => {

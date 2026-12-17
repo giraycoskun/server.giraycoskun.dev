@@ -13,6 +13,25 @@ export type MonitorStatus = { state: MonitorState; monitor: string };
 export type UptimeKumaSettings = { enabled: boolean; url: string; slug: string };
 export type MonitoringSettings = { uptimeKuma: UptimeKumaSettings };
 
+// Pasting a public status page URL into the base URL field also reveals the
+// slug, since the app reads /api/status-page/<slug> from the base origin.
+export function parseUptimeKumaStatusPageUrl(value: string) {
+  try {
+    const parsed = new URL(value.trim());
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:")
+      return undefined;
+    if (parsed.username || parsed.password) return undefined;
+    const match = parsed.pathname.match(/^(.*)\/status\/([^/]+)\/?$/);
+    if (!match) return undefined;
+    const slug = decodeURIComponent(match[2]);
+    if (!/^[\w-]+$/.test(slug)) return undefined;
+    const prefix = match[1].replace(/\/+$/, "");
+    return { url: `${parsed.origin}${prefix}`, slug };
+  } catch {
+    return undefined;
+  }
+}
+
 export function iconUrl(icon: string) {
   return icon.startsWith(CUSTOM_ICON_PREFIX) ? `/icons/${icon}` : `/${icon}`;
 }

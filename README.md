@@ -18,7 +18,7 @@ A dashboard for the home network, deployed on a single VPS at **[vps.giraycoskun
 - Social, CV, and website links sit above the network map on the first row, with Bash Commands and All services & projects on the second row. On phones the pills use shorter labels so both rows stay intact.
 - Settings, machines, services, projects, links, branding, and credentials live in one SQLite database on the VPS. Nothing is baked into the build.
 - Private entries require an administrator session, including on LAN and Tailscale. The full machine and network topology is public, so anonymous visitors get the same map view.
-- **Admin → Monitoring** optionally reads monitor states from a public Uptime Kuma status page and shows Up, Down, Pending, or Maintenance badges on service and project cards. Monitors match entries by URL or case-insensitive name, and the server caches the status page for 30 seconds.
+- **Admin → Monitoring** optionally reads monitor states from a public Uptime Kuma status page and shows Up, Down, Pending, or Maintenance badges on service and project cards. Monitors match entries by URL or case-insensitive name, and the server caches the status page for 30 seconds. Pasting a full `/status/<slug>` page URL fills the base URL and slug automatically, and the Monitoring tab previews each service and project with its monitoring label.
 - Production runs through the Komodo stack (`compose.komodo.yaml`) behind Traefik; a standalone two-container Compose stack (`compose.yaml`) remains available for manual deployments.
 
 ## Architecture
@@ -75,7 +75,7 @@ Nothing is written until you confirm **Replace and save**. Review the preview be
 | Map | Drag machines and networks to customize desktop topology positions, or reset to the automatic layout; positions are saved with the configuration |
 | Services / Projects | Add, edit, delete, reorder, enable/disable, URLs, port, bundled or uploaded icon, category, hosting machine, visibility |
 | Links | Public social/useful links and their order |
-| Monitoring | Enable Uptime Kuma statuses, base URL, and public status page slug |
+| Monitoring | Enable Uptime Kuma statuses, base URL, public status page slug with `/status/<slug>` URL auto-fill, and a service/project label preview |
 | Backup | Content export/import, legacy catalog preview, saved-change history, instance ID |
 
 Saves are transactional and revision-checked. A second tab that saves an older revision receives `409 Conflict` instead of overwriting the newer content. Each save is recorded in the change history.
@@ -174,6 +174,7 @@ Before an image upgrade, take a backup. The app checks the schema version on sta
 | `POST /api/logout` | public, origin-checked | Revoke the current session |
 | `GET/PUT /api/admin/config` | admin | Read/replace the revisioned configuration |
 | `GET /api/admin/history` | admin | Recent saved changes |
+| `GET /api/admin/monitoring` | admin | Matched Uptime Kuma labels for configured services and projects |
 | `GET /api/admin/icons` | admin | Bundled and uploaded icon keys |
 | `POST /api/admin/icons` | admin | Upload a custom SVG/PNG icon (stored in SQLite) |
 | `GET /icons/:name` | public | Serve an uploaded icon |
@@ -189,7 +190,7 @@ pnpm lint
 pnpm build
 ```
 
-The tests cover anonymous field filtering, public topology and private-entry visibility, Uptime Kuma status-page parsing, matching and caching, machine, uplink, and project-hosting validation, session expiry/revocation, origin checks, stale revisions, unsafe URLs and icons, legacy migration counts, import/export, SPA deep links, restart persistence, and backup restore.
+The tests cover anonymous field filtering, public topology and private-entry visibility, Uptime Kuma status-page URL parsing, monitor parsing, matching, preview and caching, machine, uplink, and project-hosting validation, session expiry/revocation, origin checks, stale revisions, unsafe URLs and icons, legacy migration counts, import/export, SPA deep links, restart persistence, and backup restore.
 
 ## Project structure
 
