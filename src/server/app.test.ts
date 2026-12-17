@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
+import { createServer } from "node:http";
 import { backup } from "node:sqlite";
 import { randomBytes } from "node:crypto";
 import { Store } from "./store.ts";
@@ -30,7 +31,6 @@ async function instance(
   writeFileSync(join(dir, "index.html"), "<html>Dashboard SPA</html>");
   mkdirSync(join(dir, "assets"));
   writeFileSync(join(dir, "assets", "app.js"), "console.log(1);");
-  writeFileSync(join(dir, "network-info.json"), '{"lanIPv4":"192.0.2.50"}');
   const host = options.host ?? "127.0.0.1";
   const server = createApp(store, { origin, staticDir: dir, ...options }).listen(
     0,
@@ -90,8 +90,6 @@ test("anonymous reads omit private metadata and every local endpoint; authentica
   const app = await instance(t);
   const cookie = await app.login();
   const record = await app.read(cookie);
-  record.config.settings.privateHost = "private.example.test";
-  record.config.settings.showNetwork = true;
   const entry = (
     id: number,
     visibility: CatalogEntry["visibility"],
@@ -148,11 +146,9 @@ test("anonymous reads omit private metadata and every local endpoint; authentica
   assert.equal(data.config.services[0].localUrl, "http://{host}:9123/private");
   assert.equal(data.config.services[1].externalUrl, undefined);
   assert.equal(data.config.services[1].sourceUrl, undefined);
-  assert.equal(data.config.settings.privateHost, "");
-  assert.equal(data.config.settings.showNetwork, false);
   assert.doesNotMatch(
     JSON.stringify(data),
-    /secret-category|private\.example|entry-1|entry-4/,
+    /secret-category|entry-1|entry-4/,
   );
   assert.deepEqual(
     data.config.services.map((item) => item.category),
@@ -177,17 +173,17 @@ test("anonymous reads omit private metadata and every local endpoint; authentica
     privateData.config.services[0].localUrl,
     "http://{host}:9123/private",
   );
-  for (const route of [
-    "config",
-    "export",
-    "history",
-    "icons",
-    "network",
-    "legacy-preview",
-  ])
+  for (const route of ["config", "export", "history", "icons", "legacy-preview"])
     assert.equal((await app.request(`/api/admin/${route}`)).status, 401);
-  assert.equal((await app.request("/network-info.json")).status, 404);
-  assert.equal((await app.request("/network-info")).status, 404);
+  // The removed network-address probe is gone for signed-in admins too.
+  assert.equal(
+    (
+      await app.request("/api/admin/network", {
+        headers: { Cookie: cookie },
+      })
+    ).status,
+    404,
+  );
 });
 
 test("local-only services are visible only from LAN, Tailscale, or a signed-in admin", async (t) => {
@@ -726,6 +722,300 @@ test("categories are validated and pre-category configs fall back to the initial
   assert.deepEqual(data.config.categories, DEFAULT_CATEGORIES);
 });
 
+test("removed settings flags are dropped and missing monitoring settings are normalized", async (t) => {
+  const app = await instance(t);
+  const cookie = await app.login();
+  const legacy = JSON.parse(JSON.stringify(emptyConfig("stabi")));
+  legacy.settings.showNetwork = true;
+  legacy.settings.checkReachability = true;
+  legacy.settings.privateHost = "legacy.example.test";
+  delete legacy.monitoring;
+  app.store.db
+    .prepare("UPDATE config SET content = ? WHERE id = 1")
+    .run(JSON.stringify(legacy));
+  const record: ConfigRecord = await (
+    await app.request("/api/admin/config", { headers: { Cookie: cookie } })
+  ).json();
+  assert.equal("showNetwork" in record.config.settings, false);
+  assert.equal("checkReachability" in record.config.settings, false);
+  assert.equal("privateHost" in record.config.settings, false);
+  assert.doesNotMatch(JSON.stringify(record.config), /legacy\.example\.test/);
+  assert.deepEqual(record.config.monitoring, {
+    uptimeKuma: { enabled: false, url: "", slug: "default" },
+  });
+  const saved = await app.send(
+    "/api/admin/config",
+    { revision: record.revision, config: record.config },
+    cookie,
+    "PUT",
+  );
+  assert.equal(saved.status, 200);
+  const dashboard: DashboardData = await (
+    await app.request("/api/dashboard")
+  ).json();
+  assert.equal("showNetwork" in dashboard.config.settings, false);
+  assert.equal("checkReachability" in dashboard.config.settings, false);
+  assert.equal("privateHost" in dashboard.config.settings, false);
+  assert.deepEqual(dashboard.config.monitoring, {
+    uptimeKuma: { enabled: false, url: "", slug: "" },
+  });
+});
+
+test("Uptime Kuma status-page monitors attach to visible entries and are cached", async (t) => {
+  let statusPageRequests = 0;
+  let heartbeatRequests = 0;
+  const stub = createServer((req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    if (req.url === "/api/status-page/homelab") {
+      statusPageRequests++;
+      res.end(
+        JSON.stringify({
+          publicGroupList: [
+            {
+              id: 1,
+              name: "Core",
+              monitorList: [
+                {
+                  id: 11,
+                  name: "Jellyfin",
+                  sendUrl: true,
+                  url: "https://jellyfin.example.test",
+                },
+                { id: 12, name: "Private Vault" },
+                {
+                  id: 13,
+                  name: "Grafana",
+                  sendUrl: true,
+                  url: "https://grafana.example.test/",
+                },
+                { id: 14, name: "No Beat" },
+              ],
+            },
+          ],
+        }),
+      );
+      return;
+    }
+    if (req.url === "/api/status-page/heartbeat/homelab") {
+      heartbeatRequests++;
+      res.end(
+        JSON.stringify({
+          heartbeatList: {
+            "11": [
+              { status: 1, time: "2026-12-17 09:00:00" },
+              { status: 0, time: "2026-12-17 09:05:00" },
+            ],
+            "12": [{ status: 2, time: "2026-12-17 09:05:00" }],
+            "13": [{ status: 1, time: "2026-12-17 09:05:00" }],
+          },
+          uptimeList: {},
+        }),
+      );
+      return;
+    }
+    res.statusCode = 404;
+    res.end("{}");
+  });
+  stub.listen(0, "127.0.0.1");
+  await once(stub, "listening");
+  t.after(
+    () =>
+      new Promise<void>((resolve) => {
+        stub.close(() => resolve());
+      }),
+  );
+  const address = stub.address();
+  assert(address && typeof address !== "string");
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+
+  const app = await instance(t);
+  const cookie = await app.login();
+  const record = await app.read(cookie);
+  record.config.monitoring = {
+    uptimeKuma: { enabled: true, url: baseUrl, slug: "homelab" },
+  };
+  record.config.services = [
+    {
+      id: 1,
+      title: "Jellyfin",
+      description: "Matched by name",
+      icon: "server.svg",
+      visibility: "public",
+      enabled: true,
+      externalUrl: "https://different.example.test",
+      localUrl: "http://{host}:8096",
+    },
+    {
+      id: 2,
+      title: "Metrics",
+      description: "Matched by URL",
+      icon: "server.svg",
+      visibility: "public",
+      enabled: true,
+      externalUrl: "https://grafana.example.test",
+    },
+    {
+      id: 3,
+      title: "Private Vault",
+      description: "Private entry",
+      icon: "server.svg",
+      visibility: "private",
+      enabled: true,
+    },
+    {
+      id: 4,
+      title: "No Beat",
+      description: "Monitor without heartbeat yet",
+      icon: "server.svg",
+      visibility: "public",
+      enabled: true,
+    },
+    {
+      id: 5,
+      title: "Unmonitored",
+      description: "No matching monitor",
+      icon: "server.svg",
+      visibility: "public",
+      enabled: true,
+    },
+  ];
+  record.config.projects = [
+    {
+      id: 1,
+      title: "Jellyfin",
+      description: "Project matched by name",
+      icon: "default-project.svg",
+      visibility: "public",
+      enabled: true,
+      externalUrl: "https://project.example.test",
+    },
+  ];
+  const saved = await app.send(
+    "/api/admin/config",
+    { revision: record.revision, config: record.config },
+    cookie,
+    "PUT",
+  );
+  assert.equal(saved.status, 200);
+
+  const anonymous: DashboardData = await (
+    await app.request("/api/dashboard")
+  ).json();
+  assert.deepEqual(
+    anonymous.config.services.map((entry) => entry.id),
+    [1, 2, 4, 5],
+  );
+  const byId = new Map(
+    anonymous.config.services.map((entry) => [entry.id, entry]),
+  );
+  assert.deepEqual(byId.get(1)?.monitorStatus, {
+    state: "down",
+    monitor: "Jellyfin",
+  });
+  assert.deepEqual(byId.get(2)?.monitorStatus, {
+    state: "up",
+    monitor: "Grafana",
+  });
+  assert.deepEqual(byId.get(4)?.monitorStatus, {
+    state: "pending",
+    monitor: "No Beat",
+  });
+  assert.equal(byId.get(5)?.monitorStatus, undefined);
+  assert.deepEqual(anonymous.config.projects[0].monitorStatus, {
+    state: "down",
+    monitor: "Jellyfin",
+  });
+  assert.deepEqual(anonymous.config.monitoring, {
+    uptimeKuma: { enabled: false, url: "", slug: "" },
+  });
+  assert.doesNotMatch(
+    JSON.stringify(anonymous),
+    /Private Vault|127\.0\.0\.1|homelab/,
+  );
+  assert.equal(statusPageRequests, 1);
+  assert.equal(heartbeatRequests, 1);
+
+  // A second request within the cache window reuses the fetched result.
+  await (await app.request("/api/dashboard")).json();
+  assert.equal(statusPageRequests, 1);
+  assert.equal(heartbeatRequests, 1);
+
+  const admin: DashboardData = await (
+    await app.request("/api/dashboard", { headers: { Cookie: cookie } })
+  ).json();
+  assert.deepEqual(admin.config.monitoring, {
+    uptimeKuma: { enabled: true, url: baseUrl, slug: "homelab" },
+  });
+  assert.deepEqual(
+    admin.config.services.find((entry) => entry.id === 3)?.monitorStatus,
+    { state: "pending", monitor: "Private Vault" },
+  );
+  assert.equal(statusPageRequests, 1);
+  assert.equal(heartbeatRequests, 1);
+});
+
+test("Uptime Kuma monitoring validates settings and hides statuses when upstream fails", async (t) => {
+  const failing = createServer((_req, res) => {
+    res.statusCode = 503;
+    res.end("unavailable");
+  });
+  failing.listen(0, "127.0.0.1");
+  await once(failing, "listening");
+  t.after(
+    () =>
+      new Promise<void>((resolve) => {
+        failing.close(() => resolve());
+      }),
+  );
+  const address = failing.address();
+  assert(address && typeof address !== "string");
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+  const app = await instance(t);
+  const cookie = await app.login();
+  const record = await app.read(cookie);
+  record.config.services = [
+    {
+      id: 1,
+      title: "Jellyfin",
+      description: "Media",
+      icon: "server.svg",
+      visibility: "public",
+      enabled: true,
+      externalUrl: "https://jellyfin.example.test",
+    },
+  ];
+  const invalid = {
+    ...record.config,
+    monitoring: { uptimeKuma: { enabled: true, url: "", slug: "default" } },
+  };
+  const rejected = await app.send(
+    "/api/admin/config",
+    { revision: record.revision, config: invalid },
+    cookie,
+    "PUT",
+  );
+  assert.equal(rejected.status, 400);
+  const saved = await app.send(
+    "/api/admin/config",
+    {
+      revision: record.revision,
+      config: {
+        ...record.config,
+        monitoring: {
+          uptimeKuma: { enabled: true, url: baseUrl, slug: "default" },
+        },
+      },
+    },
+    cookie,
+    "PUT",
+  );
+  assert.equal(saved.status, 200);
+  const response = await app.request("/api/dashboard");
+  assert.equal(response.status, 200);
+  const data: DashboardData = await response.json();
+  assert.equal(data.config.services[0].monitorStatus, undefined);
+});
+
 test("legacy preview preserves both ID namespaces; import and export never include credentials", async (t) => {
   const app = await instance(t);
   const cookie = await app.login();
@@ -979,7 +1269,7 @@ test("a full throttle bucket never locks out the real administrator", async (t) 
   await app.login();
 });
 
-test("machines appear when they host visible services or projects and addresses stay admin-only", async (t) => {
+test("all machines and networks are published to every viewer while private entries stay hidden", async (t) => {
   const app = await instance(t);
   const cookie = await app.login();
   const record = await app.read(cookie);
@@ -1056,69 +1346,36 @@ test("machines appear when they host visible services or projects and addresses 
   const anonymous: DashboardData = await (
     await app.request("/api/dashboard")
   ).json();
-  // The machine hosting a publicly visible service is revealed together with
-  // its uplink gateway so the topology stays connected. Addresses and the
-  // private gateway description stay admin-only, and its private service is
-  // never published.
-  assert.deepEqual(anonymous.config.machines, [
-    {
-      id: 1,
-      name: "media-server",
-      kind: "server",
-      description: "Runs the media stack",
-      link: "tailscale",
-      uplinkId: 2,
-      networkIds: [1, 2],
-    },
-    {
-      id: 2,
-      name: "private-desktop",
-      kind: "desktop",
-      link: "lan",
-    },
-    {
-      id: 3,
-      name: "docs-node",
-      kind: "server",
-      link: "lan",
-      networkIds: [1],
-    },
-  ]);
-  // Only networks grouping a visible machine are published; the network of
-  // the ancestor-only gateway and an empty network stay admin-only.
-  assert.deepEqual(anonymous.config.networks, [
-    { id: 1, name: "media-net", kind: "router", description: "Media group" },
-    { id: 2, name: "shared-net", kind: "tailscale" },
-  ]);
+  // Every machine and network is published so anonymous viewers see the same
+  // topology map, including hosts, descriptions, and network membership.
+  assert.deepEqual(anonymous.config.machines, record.config.machines);
+  assert.deepEqual(anonymous.config.networks, record.config.networks);
+  assert.deepEqual(
+    anonymous.config.services.map((item) => item.id),
+    [1],
+  );
+  assert.deepEqual(
+    anonymous.config.projects.map((item) => item.id),
+    [1],
+  );
   assert.equal(anonymous.config.services[0].machineId, 1);
   assert.equal(anonymous.config.projects[0].machineId, 3);
-  assert.equal("host" in anonymous.config.machines[1], false);
-  assert.equal("description" in anonymous.config.machines[1], false);
-  assert.equal("networkIds" in anonymous.config.machines[1], false);
-  assert.doesNotMatch(
-    JSON.stringify(anonymous),
-    /192\.168\.|private-on-desktop|office-net|empty-net/,
-  );
+  assert.doesNotMatch(JSON.stringify(anonymous), /private-on-desktop/);
 
   const signedIn: DashboardData = await (
     await app.request("/api/dashboard", { headers: { Cookie: cookie } })
   ).json();
-  assert.deepEqual(
-    signedIn.config.machines.map((machine) => machine.id),
-    [1, 2, 3],
-  );
+  assert.deepEqual(signedIn.config.machines, anonymous.config.machines);
+  assert.deepEqual(signedIn.config.networks, anonymous.config.networks);
   assert.equal(signedIn.config.machines[0].host, "192.168.1.20");
   assert.equal(signedIn.config.machines[0].uplinkId, 2);
   assert.equal(signedIn.config.machines[0].link, "tailscale");
   assert.deepEqual(signedIn.config.machines[0].networkIds, [1, 2]);
   assert.deepEqual(signedIn.config.machines[1].networkIds, [3]);
-  assert.deepEqual(signedIn.config.networks, [
-    { id: 1, name: "media-net", kind: "router", description: "Media group" },
-    { id: 2, name: "shared-net", kind: "tailscale" },
-    { id: 3, name: "office-net", kind: "warp" },
-    { id: 4, name: "empty-net", kind: "generic" },
-  ]);
-  assert.equal(signedIn.config.services.length, 2);
+  assert.deepEqual(
+    signedIn.config.services.map((item) => item.id),
+    [1, 2],
+  );
 
   // A stored config from before the machine and network models is normalized
   // on read.

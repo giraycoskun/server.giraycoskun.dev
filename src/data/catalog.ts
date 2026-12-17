@@ -53,14 +53,42 @@ const url = text(2048).refine((value) => {
     return ["http:", "https:"].includes(parsed.protocol) && !parsed.username && !parsed.password;
   } catch { return false; }
 }, "Use an HTTP(S) URL or a path beginning with one slash; no credentials.");
-const hostname = text(253).refine((value) => {
+const monitorUrl = text(2048).refine((value) => {
   if (!value) return true;
+  if (/[\s\\]/.test(value) || value.includes("{host}")) return false;
   try {
-    const parsed = new URL(`http://${value}`);
-    return !/[\s/@?#\\]/.test(value) && parsed.host === value.toLowerCase() && !parsed.port && parsed.pathname === "/";
+    const parsed = new URL(value);
+    return ["http:", "https:"].includes(parsed.protocol) && !parsed.username && !parsed.password;
   } catch { return false; }
-}, "Use a hostname or IP without a scheme, port, or path.");
-
+}, "Use an HTTP(S) URL without credentials or {host}.");
+const uptimeKumaSchema = z
+  .object({
+    enabled: z.boolean(),
+    url: monitorUrl,
+    slug: text(80).regex(/^[\w-]*$/, "Use letters, numbers, hyphens, or underscores."),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (!value.enabled) return;
+    if (!value.url)
+      ctx.addIssue({
+        code: "custom",
+        path: ["url"],
+        message: "Enter the Uptime Kuma URL to enable monitoring.",
+      });
+    if (!value.slug)
+      ctx.addIssue({
+        code: "custom",
+        path: ["slug"],
+        message: "Enter the status page slug to enable monitoring.",
+      });
+  });
+const monitoringSchema = z
+  .object({
+    uptimeKuma: uptimeKumaSchema.default({ enabled: false, url: "", slug: "default" }),
+  })
+  .strict()
+  .default({ uptimeKuma: { enabled: false, url: "", slug: "default" } });
 export const networkSchema = z.object({
   id: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   name: text(80).min(1),
@@ -74,7 +102,7 @@ export const machineSchema = z.object({
   name: text(80).min(1),
   kind: z.enum(MACHINE_KINDS).default("server"),
   description: text(300).optional(),
-  // Hidden from anonymous responses; shown to signed-in administrators.
+  // Published with the topology map for every visitor.
   host: text(253).optional(),
   // Machines assigned to the same network are drawn inside one dashed square
   // on the topology map. A machine may belong to several networks.
@@ -126,9 +154,6 @@ export const configSchema = z.object({
     title: text(120).min(1),
     logo: icon,
     favicon: icon,
-    privateHost: hostname,
-    showNetwork: z.boolean(),
-    checkReachability: z.boolean(),
   }).strict(),
   // Deployment labels offered when editing services. They are shown on
   // service cards; "Other" is implicit for services without a label.
@@ -143,6 +168,7 @@ export const configSchema = z.object({
       '"Other" is implicit and cannot be defined.',
     )
     .default(["Media", "Network", "Home", "Development", "Productivity"]),
+  monitoring: monitoringSchema,
   machines: z.array(machineSchema).max(60).default([]),
   networks: z.array(networkSchema).max(30).default([]),
   services: entries,
@@ -251,6 +277,30 @@ export function migrateCategories(config: DashboardConfig): DashboardConfig {
   return config;
 }
 
+// The private hostname, network-address readout, and browser reachability
+// checks were removed; drop their stored settings so older configs still pass
+// the strict settings schema when saved.
+export function migrateSettings(config: DashboardConfig): DashboardConfig {
+  const settings = config.settings as unknown;
+  if (!settings || typeof settings !== "object") return config;
+  const removed = ["showNetwork", "checkReachability", "privateHost"];
+  if (!removed.some((key) => key in settings)) return config;
+  const next = { ...(settings as Record<string, unknown>) };
+  for (const key of removed) delete next[key];
+  return { ...config, settings: next as unknown as DashboardConfig["settings"] };
+}
+
+// Configs saved before Uptime Kuma monitoring existed get disabled defaults.
+export function migrateMonitoring(config: DashboardConfig): DashboardConfig {
+  if (config.monitoring?.uptimeKuma) return config;
+  return {
+    ...config,
+    monitoring: {
+      uptimeKuma: { enabled: false, url: "", slug: "default" },
+    },
+  };
+}
+
 // Earlier builds stored one networkId per machine; promote it to the
 // multi-network list.
 export function migrateNetworks(config: DashboardConfig): DashboardConfig {
@@ -280,7 +330,8 @@ export function migrateNetworks(config: DashboardConfig): DashboardConfig {
 
 export function emptyConfig(name = "localhost"): DashboardConfig {
   return configSchema.parse({
-    settings: { name, title: name, description: "", owner: "", logo: "server.svg", favicon: "server.svg", privateHost: "", showNetwork: false, checkReachability: false },
+    settings: { name, title: name, description: "", owner: "", logo: "server.svg", favicon: "server.svg" },
+    monitoring: { uptimeKuma: { enabled: false, url: "", slug: "default" } },
     machines: [], services: [], projects: [], links: [],
   });
 }

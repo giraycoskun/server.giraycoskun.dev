@@ -91,10 +91,30 @@ export function useDashboard() {
   return { data, error, reload: load };
 }
 
+function usableHost(value: string | undefined) {
+  const candidate = value?.trim();
+  if (!candidate || /[\s\\/?#@]/.test(candidate)) return undefined;
+  try {
+    const parsed = new URL(`http://${candidate}`);
+    return parsed.host === candidate.toLowerCase() &&
+      !parsed.port &&
+      parsed.pathname === "/"
+      ? candidate
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function getAppData(config?: DashboardConfig) {
-  const localHost = config?.settings.privateHost || window.location.hostname;
+  const machines = config ? configMachines(config) : [];
   const resolveEntry = (entry: CatalogEntry): CatalogEntry => {
     if (!entry.localUrl) return entry;
+    const machineHost =
+      entry.machineId !== undefined
+        ? machines.find((item) => item.id === entry.machineId)?.host
+        : undefined;
+    const localHost = usableHost(machineHost) || window.location.hostname;
     const localUrl = entry.localUrl.startsWith("/")
       ? new URL(entry.localUrl, window.location.origin).href
       : entry.localUrl.replaceAll("{host}", localHost);
@@ -102,7 +122,7 @@ export function getAppData(config?: DashboardConfig) {
   };
   const services = config?.services.map(resolveEntry) ?? [];
   return {
-    machines: config ? configMachines(config) : [],
+    machines,
     networks: config ? configNetworks(config) : [],
     remoteServices: services.filter((service) => service.externalUrl),
     localServices: services.filter((service) => !service.externalUrl),

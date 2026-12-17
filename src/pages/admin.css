@@ -574,20 +574,6 @@
   padding-top: 20px;
   align-items: center;
 }
-.admin-network {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 16px;
-  margin: 24px 0;
-}
-.admin-network dt {
-  color: #a8b6ce;
-  font-size: 12px;
-}
-.admin-network dd {
-  margin: 4px 0;
-  font-family: monospace;
-}
 .admin-instance {
   margin-top: 24px !important;
   font-size: 12px;
@@ -674,8 +660,7 @@
   }
   .admin-grid,
   .admin-catalog,
-  .admin-link-row,
-  .admin-network {
+  .admin-link-row {
     grid-template-columns: 1fr;
     gap: 0;
   }
@@ -699,8 +684,5 @@
   .admin-login {
     margin: 24px auto;
     padding: 24px;
-  }
-  .admin-network > div {
-    margin-bottom: 16px;
   }
 }

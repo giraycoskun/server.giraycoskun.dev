@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { Link, useParams } from "react-router-dom";
 import { getAppData, useDashboard } from "../data/data.ts";
 import {
@@ -10,7 +10,6 @@ import { EntryGrid, SectionRule } from "../components/catalog-cards.tsx";
 import { MachineIcon } from "../components/machine-icon.tsx";
 import { MACHINE_TINTS } from "../components/machine-visuals.ts";
 import { SiteShell } from "../components/site-shell.tsx";
-import { checkMultipleUrls } from "../util/check.tsx";
 
 export default function MachinePage() {
   const { id } = useParams();
@@ -20,8 +19,6 @@ export default function MachinePage() {
     () => getAppData(data?.config),
     [data],
   );
-  const [urlStatuses, setUrlStatuses] = useState<Map<string, boolean>>(new Map());
-
   const services = useMemo(
     () => [...remoteServices, ...localServices],
     [remoteServices, localServices],
@@ -49,21 +46,6 @@ export default function MachinePage() {
       : undefined;
 
   useEffect(() => {
-    if (!data?.config.settings.checkReachability) return;
-    const urls = [...hostedServices, ...hostedProjects].flatMap((entry) => {
-      const url = entry.localUrl ?? entry.externalUrl;
-      return url ? [url] : [];
-    });
-    let active = true;
-    void checkMultipleUrls(urls).then((statuses) => {
-      if (active) setUrlStatuses(statuses);
-    });
-    return () => {
-      active = false;
-    };
-  }, [data, hostedServices, hostedProjects]);
-
-  useEffect(() => {
     if (data && machine)
       document.title = `${machine.name} · ${data.config.settings.name}`;
   }, [data, machine]);
@@ -87,7 +69,6 @@ export default function MachinePage() {
     );
 
   const { settings } = data.config;
-  const reachability = settings.checkReachability ? urlStatuses : undefined;
 
   if (!machine)
     return (
@@ -166,7 +147,6 @@ export default function MachinePage() {
             entries={hostedProjects}
             kind="project"
             machines={machines}
-            urlStatuses={reachability}
           />
         ) : (
           <p className="py-8 text-center text-sm text-white/40">
@@ -182,7 +162,6 @@ export default function MachinePage() {
             entries={hostedServices}
             kind="service"
             machines={machines}
-            urlStatuses={reachability}
           />
         ) : (
           <p className="py-8 text-center text-sm text-white/40">

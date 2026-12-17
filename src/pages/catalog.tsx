@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { getAppData, useDashboard } from "../data/data.ts";
 import type { CatalogEntry, Machine } from "../data/catalog-shared.ts";
@@ -6,7 +6,6 @@ import { EntryGrid, SectionRule } from "../components/catalog-cards.tsx";
 import { MachineIcon } from "../components/machine-icon.tsx";
 import { MACHINE_TINTS } from "../components/machine-visuals.ts";
 import { SiteShell } from "../components/site-shell.tsx";
-import { checkMultipleUrls } from "../util/check.tsx";
 
 type Group = { key: string; machine?: Machine; entries: CatalogEntry[] };
 type MachineFilter = number | "all" | "unassigned";
@@ -83,7 +82,6 @@ export default function CatalogPage() {
     [data],
   );
   const [machineFilter, setMachineFilter] = useState<MachineFilter>("all");
-  const [urlStatuses, setUrlStatuses] = useState<Map<string, boolean>>(new Map());
 
   const services = useMemo(
     () => [...remoteServices, ...localServices],
@@ -130,21 +128,6 @@ export default function CatalogPage() {
     [visibleProjects, machines],
   );
 
-  useEffect(() => {
-    if (!data?.config.settings.checkReachability) return;
-    const urls = [...services, ...projects].flatMap((entry) => {
-      const url = entry.localUrl ?? entry.externalUrl;
-      return url ? [url] : [];
-    });
-    let active = true;
-    void checkMultipleUrls(urls).then((statuses) => {
-      if (active) setUrlStatuses(statuses);
-    });
-    return () => {
-      active = false;
-    };
-  }, [data, services, projects]);
-
   if (!data)
     return (
       <main className="flex min-h-screen items-center justify-center bg-slate-950 p-12 text-white" aria-live="polite">
@@ -164,7 +147,6 @@ export default function CatalogPage() {
     );
 
   const { settings } = data.config;
-  const reachability = settings.checkReachability ? urlStatuses : undefined;
 
   return (
     <SiteShell owner={settings.owner}>
@@ -218,12 +200,7 @@ export default function CatalogPage() {
         {projectGroups.map((group) => (
           <div key={group.key} className="mt-10">
             <MachineGroupHeading group={group} />
-            <EntryGrid
-              entries={group.entries}
-              kind="project"
-              machines={machines}
-              urlStatuses={reachability}
-            />
+            <EntryGrid entries={group.entries} kind="project" machines={machines} />
           </div>
         ))}
         {!projectGroups.length && (
@@ -240,12 +217,7 @@ export default function CatalogPage() {
         {serviceGroups.map((group) => (
           <div key={group.key} className="mt-10">
             <MachineGroupHeading group={group} />
-            <EntryGrid
-              entries={group.entries}
-              kind="service"
-              machines={machines}
-              urlStatuses={reachability}
-            />
+            <EntryGrid entries={group.entries} kind="service" machines={machines} />
           </div>
         ))}
         {!serviceGroups.length && (

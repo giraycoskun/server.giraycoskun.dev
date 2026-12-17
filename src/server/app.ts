@@ -14,9 +14,9 @@ import {
   configMachines,
   configNetworks,
 } from "../data/catalog.ts";
-import type { DashboardConfig, CatalogEntry, Machine } from "../data/catalog.ts";
+import type { DashboardConfig, CatalogEntry } from "../data/catalog.ts";
 import { Store } from "./store.ts";
-import { getNetworkInfo } from "./network-info.ts";
+import { attachMonitorStatuses, getUptimeKumaMonitors } from "./uptime-kuma.ts";
 import { isLocalNetwork } from "./client-network.ts";
 
 const ICON_NAME = /^[\w-]+\.(svg|png)$/;
@@ -250,7 +250,7 @@ export function createApp(
     res.clearCookie(cookieName, cookieOptions).json({ authenticated: false });
   });
 
-  app.get("/api/dashboard", (req, res) => {
+  app.get("/api/dashboard", async (req, res) => {
     const record = store.read();
     const admin = authenticated(req);
     // Services that only have a local address exist for LAN/Tailscale
@@ -292,79 +292,21 @@ export function createApp(
               : {}),
           };
         });
-    const services = filter(record.config.services);
-    const projects = filter(record.config.projects);
+    const monitors = await getUptimeKumaMonitors(
+      record.config.monitoring.uptimeKuma,
+    );
+    const services = attachMonitorStatuses(
+      filter(record.config.services),
+      monitors,
+    );
+    const projects = attachMonitorStatuses(
+      filter(record.config.projects),
+      monitors,
+    );
     const machines = configMachines(record.config);
     const networks = configNetworks(record.config);
-    // Anonymous viewers see machines hosting a visible service or project and
-    // the uplink gateways those machines route through, so the topology stays
-    // connected. Hosts stay admin-only, and ancestor-only gateways expose no
-    // description.
-    const publicMachines = (items: Machine[]) => {
-      const byId = new Map(items.map((machine) => [machine.id, machine]));
-      const serving = new Set(
-        items
-          .filter(
-            (machine) =>
-              services.some((service) => service.machineId === machine.id) ||
-              projects.some((project) => project.machineId === machine.id),
-          )
-          .map((machine) => machine.id),
-      );
-      // Networks are published only when they group a machine that hosts a
-      // visible entry. Ancestor-only gateways never reveal their membership.
-      const networkIds = new Set(networks.map((network) => network.id));
-      const visibleNetworkIds = new Set(
-        items.flatMap((machine) =>
-          serving.has(machine.id)
-            ? machine.networkIds.filter((id) => networkIds.has(id))
-            : [],
-        ),
-      );
-      const included = new Set(serving);
-      for (const id of serving) {
-        const seen = new Set<number>();
-        let current = byId.get(id);
-        while (
-          current?.uplinkId !== undefined &&
-          !seen.has(current.id)
-        ) {
-          seen.add(current.id);
-          const parent = byId.get(current.uplinkId);
-          if (!parent) break;
-          included.add(parent.id);
-          current = parent;
-        }
-      }
-      return {
-        machines: items
-          .filter((machine) => included.has(machine.id))
-          .map(({ id, name, kind, description, uplinkId, link, networkIds }) => {
-            const visibleForMachine = serving.has(id)
-              ? networkIds.filter((networkId) =>
-                  visibleNetworkIds.has(networkId),
-                )
-              : [];
-            return {
-              id,
-              name,
-              kind,
-              ...(serving.has(id) ? { description } : {}),
-              link,
-              ...(visibleForMachine.length
-                ? { networkIds: visibleForMachine }
-                : {}),
-              ...(uplinkId !== undefined && included.has(uplinkId)
-                ? { uplinkId }
-                : {}),
-            };
-          }),
-        networks: networks.filter((network) =>
-          visibleNetworkIds.has(network.id),
-        ),
-      };
-    };
-    const publicView = admin ? undefined : publicMachines(machines);
+    // The full machine and network topology is public so the map looks the
+    // same for anonymous and signed-in viewers.
     res.json({
       ...record,
       authenticated: admin,
@@ -372,13 +314,14 @@ export function createApp(
         ...record.config,
         // Older stored configs predate the categories field.
         categories: configCategories(record.config),
-        settings: {
-          ...record.config.settings,
-          privateHost: admin ? record.config.settings.privateHost : "",
-          showNetwork: admin && record.config.settings.showNetwork,
-        },
-        machines: admin ? machines : publicView!.machines,
-        networks: admin ? networks : publicView!.networks,
+        settings: record.config.settings,
+        // The public dashboard carries monitor statuses, not the (possibly
+        // internal) Uptime Kuma URL or slug.
+        monitoring: admin
+          ? record.config.monitoring
+          : { uptimeKuma: { enabled: false, url: "", slug: "" } },
+        machines,
+        networks,
         services,
         projects,
       },
@@ -415,9 +358,6 @@ export function createApp(
     res.status(201).json({ name });
   });
   app.get("/api/admin/history", (_req, res) => res.json(store.history()));
-  app.get("/api/admin/network", async (_req, res) =>
-    res.json(await getNetworkInfo()),
-  );
   app.put("/api/admin/config", (req, res) => {
     const { revision, config, imported } = z
       .object({
@@ -485,10 +425,6 @@ export function createApp(
   });
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: "API route not found." });
-  });
-  // Never serve an obsolete address snapshot, including after a deployment upgrade.
-  app.get(["/network-info", "/network-info.json"], (_req, res) => {
-    res.sendStatus(404);
   });
   // Uploaded icons are stored in the database, not on disk. They are public
   // assets referenced by visible entries; SVG responses are sandboxed so a

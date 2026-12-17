@@ -8,6 +8,11 @@ export const CUSTOM_ICON_PREFIX = "custom-";
 export const MAX_ICON_BYTES = 512 * 1024;
 export const INTERNET_UPLINK_LABEL = "Internet (WAN)";
 
+export type MonitorState = "up" | "down" | "pending" | "maintenance";
+export type MonitorStatus = { state: MonitorState; monitor: string };
+export type UptimeKumaSettings = { enabled: boolean; url: string; slug: string };
+export type MonitoringSettings = { uptimeKuma: UptimeKumaSettings };
+
 export function iconUrl(icon: string) {
   return icon.startsWith(CUSTOM_ICON_PREFIX) ? `/icons/${icon}` : `/${icon}`;
 }
@@ -131,6 +136,7 @@ export type CatalogEntry = {
   docsUrl?: string;
   visibility: "private" | "public" | "summary";
   enabled: boolean;
+  monitorStatus?: MonitorStatus;
 };
 
 export type DashboardConfig = {
@@ -142,11 +148,9 @@ export type DashboardConfig = {
     title: string;
     logo: string;
     favicon: string;
-    privateHost: string;
-    showNetwork: boolean;
-    checkReachability: boolean;
   };
   categories: string[];
+  monitoring: MonitoringSettings;
   machines: Machine[];
   networks: Network[];
   services: CatalogEntry[];

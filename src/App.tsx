@@ -15,7 +15,6 @@ import { NetworkMap } from "./components/network-map.tsx";
 import type { NetworkMachine } from "./components/network-map.tsx";
 import { EntryGrid, SectionRule } from "./components/catalog-cards.tsx";
 import { useState, useEffect, useMemo, lazy, Suspense } from "react";
-import { checkMultipleUrls } from "./util/check.tsx";
 import {
   BrowserRouter as Router,
   Routes,
@@ -134,7 +133,6 @@ function MailBrandIcon({ className }: { className?: string }) {
 }
 
 function HomeServerLanding() {
-  const [urlStatuses, setUrlStatuses] = useState<Map<string, boolean>>(new Map());
   const { data, error, reload } = useDashboard();
   const { machines, networks, projects, remoteServices, localServices } = useMemo(
     () => getAppData(data?.config),
@@ -202,19 +200,6 @@ function HomeServerLanding() {
       groups.push({ key: "unassigned", services: unassigned });
     return groups;
   }, [machines, visibleServices]);
-
-  useEffect(() => {
-    if (!data?.config.settings.checkReachability) return;
-    const urls = [...projects, ...remoteServices, ...localServices].flatMap((entry) => {
-      const url = entry.localUrl ?? entry.externalUrl;
-      return url ? [url] : [];
-    });
-    let active = true;
-    void checkMultipleUrls(urls).then((statuses) => {
-      if (active) setUrlStatuses(statuses);
-    });
-    return () => { active = false; };
-  }, [projects, remoteServices, localServices, data]);
 
   if (!data)
     return (
@@ -359,7 +344,6 @@ function HomeServerLanding() {
                   entries={visibleProjects}
                   kind="project"
                   machines={machines}
-                  urlStatuses={settings.checkReachability ? urlStatuses : undefined}
                 />
               </div>
             ) : (
@@ -411,7 +395,6 @@ function HomeServerLanding() {
                   entries={group.services}
                   kind="service"
                   machines={machines}
-                  urlStatuses={settings.checkReachability ? urlStatuses : undefined}
                 />
               </div>
             ))}

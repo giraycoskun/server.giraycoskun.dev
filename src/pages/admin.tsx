@@ -48,7 +48,6 @@ import {
 import { MachineIcon } from "../components/machine-icon.tsx";
 import { MACHINE_RINGS } from "../components/machine-visuals.ts";
 import { NetworkKindIcon } from "../components/network-icon.tsx";
-import type { NetworkInfo } from "../data/network-addresses.ts";
 import "./admin.css";
 
 type Tab =
@@ -59,7 +58,7 @@ type Tab =
   | "Services"
   | "Projects"
   | "Links"
-  | "Access"
+  | "Monitoring"
   | "Backup";
 type History = {
   revision: number;
@@ -486,8 +485,8 @@ function MachineManager({
                 </select>
               </Field>
               <Field
-                label="LAN address or location"
-                hint="Optional. Hidden from anonymous visitors; shown to signed-in admins."
+                label="LAN IP or hostname"
+                hint="Optional. Used for {host} in local URLs of hosted services and projects, and shown on the map."
               >
                 <input
                   maxLength={253}
@@ -1392,7 +1391,7 @@ function EntryEditor({
             />
             <Field
               label="Local URL (private)"
-              hint="Use {host} for the private hostname configured in Access."
+              hint="Use {host} for the hosting machine's LAN IP or hostname; falls back to the dashboard hostname."
             >
               <input
                 value={entry.localUrl ?? ""}
@@ -1491,7 +1490,6 @@ export default function AdminPage() {
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<DashboardConfig>();
   const [history, setHistory] = useState<History>([]);
-  const [network, setNetwork] = useState<NetworkInfo>();
   const dirty = JSON.stringify(record?.config) !== JSON.stringify(draft);
 
   const fail = useCallback((error: unknown) => {
@@ -1502,7 +1500,6 @@ export default function AdminPage() {
       setDraft(undefined);
       setPreview(undefined);
       setHistory([]);
-      setNetwork(undefined);
     }
   }, []);
   const uploadIcon = useCallback(
@@ -1606,6 +1603,18 @@ export default function AdminPage() {
   ) => {
     if (draft)
       setDraft({ ...draft, settings: { ...draft.settings, [key]: value } });
+  };
+  const setUptimeKuma = (
+    patch: Partial<DashboardConfig["monitoring"]["uptimeKuma"]>,
+  ) => {
+    if (draft)
+      setDraft({
+        ...draft,
+        monitoring: {
+          ...draft.monitoring,
+          uptimeKuma: { ...draft.monitoring.uptimeKuma, ...patch },
+        },
+      });
   };
 
   if (!session?.authenticated)
@@ -1720,7 +1729,6 @@ export default function AdminPage() {
                   setDraft(undefined);
                   setPreview(undefined);
                   setHistory([]);
-                  setNetwork(undefined);
                   setError("");
                   setNotice("");
                 } catch (error) {
@@ -1748,7 +1756,7 @@ export default function AdminPage() {
               "Services",
               "Projects",
               "Links",
-              "Access",
+              "Monitoring",
               "Backup",
             ] as Tab[]
           ).map((item) => (
@@ -2087,72 +2095,54 @@ export default function AdminPage() {
                 ))}
               </>
             )}
-            {tab === "Access" && (
+            {tab === "Monitoring" && (
               <>
-                <h2>Access and network</h2>
-                <p>
-                  Private entries require an administrator session, including on
-                  LAN and Tailscale.
-                </p>
-                <Field
-                  label="Private service hostname"
-                  hint="Hostname or IP only. Used for {host} in local URLs. If empty, uses the dashboard hostname."
-                >
-                  <input
-                    value={settings.privateHost}
-                    onChange={(e) => setting("privateHost", e.target.value)}
-                    placeholder="192.168.1.10"
-                  />
-                </Field>
+                <div className="admin-section-heading">
+                  <div>
+                    <h2>Uptime Kuma monitoring</h2>
+                    <p>
+                      Read monitor states from a public Uptime Kuma status page
+                      and show them on service and project cards.
+                    </p>
+                  </div>
+                </div>
                 <label className="admin-check">
                   <input
                     type="checkbox"
-                    checked={settings.checkReachability}
+                    checked={draft.monitoring.uptimeKuma.enabled}
                     onChange={(e) =>
-                      setting("checkReachability", e.target.checked)
+                      setUptimeKuma({ enabled: e.target.checked })
                     }
                   />
-                  Enable browser reachability checks
+                  Show Uptime Kuma monitor statuses
                 </label>
+                <div className="admin-grid">
+                  <Field
+                    label="Uptime Kuma URL"
+                    hint="Base URL of the Uptime Kuma instance, e.g. https://status.example.com."
+                  >
+                    <input
+                      value={draft.monitoring.uptimeKuma.url}
+                      onChange={(e) => setUptimeKuma({ url: e.target.value })}
+                      placeholder="https://status.example.com"
+                    />
+                  </Field>
+                  <Field
+                    label="Status page slug"
+                    hint="Slug from the public status page URL, e.g. default or homelab."
+                  >
+                    <input
+                      value={draft.monitoring.uptimeKuma.slug}
+                      onChange={(e) => setUptimeKuma({ slug: e.target.value })}
+                      placeholder="default"
+                    />
+                  </Field>
+                </div>
                 <p className="admin-note">
-                  Reachability is not service health. HTTPS pages may block HTTP
-                  probes. Container interfaces describe the container, not
-                  necessarily the host. Network addresses are never public.
-                </p>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      setNetwork(await api<NetworkInfo>("/admin/network"));
-                    } catch (error) {
-                      fail(error);
-                    }
-                  }}
-                >
-                  Read network addresses
-                </button>
-                {network && (
-                  <dl className="admin-network">
-                    {(["lanIPv4", "tailscaleIPv4", "publicIPv4"] as const).map(
-                      (key) => (
-                        <div key={key}>
-                          <dt>{key}</dt>
-                          <dd>{network[key] ?? "Unavailable"}</dd>
-                        </div>
-                      ),
-                    )}
-                    <div>
-                      <dt>Observed</dt>
-                      <dd>
-                        {network.observedAt
-                          ? new Date(network.observedAt).toLocaleString()
-                          : "Unavailable"}
-                      </dd>
-                    </div>
-                  </dl>
-                )}
-                <p className="admin-instance">
-                  Instance ID: <code>{record.instanceId}</code>
+                  Public status-page monitors are matched to services and
+                  projects by URL or by monitor name (case-insensitive) against
+                  entry titles. Results are cached on the server for 30 seconds.
+                  Private entries keep their status hidden with the entry.
                 </p>
               </>
             )}
@@ -2230,13 +2220,7 @@ export default function AdminPage() {
                       {preview.projects.length} projects ·{" "}
                       {preview.links.length} public links
                     </p>
-                    <p>
-                      Private hostname:{" "}
-                      <code>
-                        {preview.settings.privateHost || "Dashboard hostname"}
-                      </code>
-                      . Review every URL and visibility before saving.
-                    </p>
+                    <p>Review every URL and visibility before saving.</p>
                     <details>
                       <summary>
                         Review imported settings and social links
@@ -2315,6 +2299,9 @@ export default function AdminPage() {
                   <code>pnpm db:backup /safe/path/backup.sqlite</code> on the
                   server. Stop the app before restoring a database; never copy a
                   live WAL database by itself.
+                </p>
+                <p className="admin-instance">
+                  Instance ID: <code>{record.instanceId}</code>
                 </p>
               </>
             )}

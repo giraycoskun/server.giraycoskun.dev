@@ -62,8 +62,11 @@ function connectorPath(from: Point, to: Point) {
   const dy = to.y - from.y;
   const length = Math.hypot(dx, dy) || 1;
   const bend = Math.min(64, length * 0.16);
-  const nx = -dy / length;
-  const ny = dx / length;
+  // Flip the perpendicular on the right side so left and right branches bow
+  // outward equally instead of curving to opposite sides of their lines.
+  const side = dx > 0 ? 1 : -1;
+  const nx = (side * dy) / length;
+  const ny = (-side * dx) / length;
   const c1 = {
     x: from.x + dx * 0.35 + nx * bend,
     y: from.y + dy * 0.35 + ny * bend,
