@@ -95,6 +95,7 @@ export function NetworkMap({
   const [hoveredId, setHoveredId] = useState<number>();
   const [hoveredNetworkId, setHoveredNetworkId] = useState<number>();
   const mapRef = useRef<HTMLDivElement>(null);
+  const mapScrollRef = useRef<HTMLDivElement>(null);
   const routerRef = useRef<HTMLSpanElement>(null);
   const nodeRefs = useRef(new Map<number, HTMLButtonElement>());
   const networkRefs = useRef(new Map<number, HTMLButtonElement>());
@@ -247,6 +248,26 @@ export function NetworkMap({
     };
   }, [machines, networkNodes]);
 
+  useLayoutEffect(() => {
+    if (!customLayout) return;
+    const scroller = mapScrollRef.current;
+    if (!scroller) return;
+    const center = () => {
+      if (scroller.scrollWidth > scroller.clientWidth) {
+        scroller.scrollLeft = (scroller.scrollWidth - scroller.clientWidth) / 2;
+      }
+    };
+    center();
+    let lastWidth = scroller.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (scroller.clientWidth === lastWidth) return;
+      lastWidth = scroller.clientWidth;
+      center();
+    });
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  }, [customLayout]);
+
   const renderMachine = (machine: NetworkMachine) => {
     const isHovered = machine.id === hoveredId;
     const isNetworkMember = hoveredNetworkMachineIds.has(machine.id);
@@ -269,7 +290,7 @@ export function NetworkMap({
         }
         className={
           customLayout
-            ? "flex min-w-0 items-center justify-center lg:absolute lg:-translate-x-1/2 lg:-translate-y-1/2"
+            ? "absolute flex min-w-0 -translate-x-1/2 -translate-y-1/2 items-center justify-center"
             : hasNetworks
               ? "flex min-w-0 items-center justify-center"
               : "lg:absolute lg:-translate-x-1/2 lg:-translate-y-1/2"
@@ -293,27 +314,54 @@ export function NetworkMap({
           }}
           onBlur={() => setHoveredId(undefined)}
           onClick={() => navigate(`/machine/${machine.id}`)}
-          className={`group relative flex w-full flex-col items-center rounded-2xl p-2 text-center transition duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/70 lg:w-36 ${
-            isNetworkMember ? "bg-cyan-400/[0.05]" : ""
-          } ${dimmed ? "lg:opacity-40" : ""}`}
+          className={`group relative flex flex-col items-center text-center transition duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/70 ${
+            customLayout
+              ? "w-auto max-w-[7.5rem] gap-1 rounded-xl border border-transparent px-2 py-1.5"
+              : "w-full rounded-2xl p-2 lg:w-36"
+          } ${isNetworkMember ? "bg-cyan-400/[0.05]" : ""} ${
+            dimmed ? (customLayout ? "opacity-40" : "lg:opacity-40") : ""
+          }`}
         >
           <span className="relative">
             <span
-              className={`relative flex h-16 w-16 items-center justify-center rounded-full border-2 bg-slate-950/95 transition duration-200 ${highlighted ? "border-cyan-300/70 shadow-[0_0_32px_rgba(34,211,238,0.35)]" : `${MACHINE_RINGS[machine.kind]} group-hover:scale-105`}`}
+              className={`relative flex items-center justify-center rounded-full border-2 bg-slate-950/95 transition duration-200 ${
+                customLayout ? "h-11 w-11" : "h-16 w-16"
+              } ${highlighted ? "border-cyan-300/70 shadow-[0_0_32px_rgba(34,211,238,0.35)]" : `${MACHINE_RINGS[machine.kind]} group-hover:scale-105`}`}
             >
-              <MachineIcon kind={machine.kind} className="h-7 w-7" />
+              <MachineIcon
+                kind={machine.kind}
+                className={customLayout ? "h-5 w-5" : "h-7 w-7"}
+              />
             </span>
-            <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full border border-white/15 bg-slate-950 px-1 font-mono text-[9px] font-bold text-cyan-100">
+            <span
+              className={`absolute flex items-center justify-center rounded-full border border-white/15 bg-slate-950 px-1 font-mono font-bold text-cyan-100 ${
+                customLayout
+                  ? "-right-1.5 -top-1.5 h-4 min-w-4 text-[8px]"
+                  : "-right-1 -top-1 h-5 min-w-5 text-[9px]"
+              }`}
+            >
               {machine.services.length}
             </span>
           </span>
-          <span className="mt-1.5 max-w-full truncate text-xs font-semibold text-white">
+          <span
+            className={`max-w-full truncate text-xs font-semibold text-white ${
+              customLayout ? "leading-tight" : "mt-1.5"
+            }`}
+          >
             {machine.name}
           </span>
-          <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-white/35">
+          <span
+            className={
+              customLayout
+                ? "font-mono text-[8px] uppercase tracking-[0.14em] text-white/35"
+                : "font-mono text-[9px] uppercase tracking-[0.18em] text-white/35"
+            }
+          >
             {machineKindLabel(machine.kind)}
           </span>
-          <span className="mt-0.5 h-0.5 w-6 rounded-full bg-transparent group-hover:bg-cyan-300/50" />
+          {!customLayout && (
+            <span className="mt-0.5 h-0.5 w-6 rounded-full bg-transparent group-hover:bg-cyan-300/50" />
+          )}
         </button>
       </div>
     );
@@ -386,11 +434,23 @@ export function NetworkMap({
         </div>
 
         <div
-          ref={mapRef}
-          className={`relative mt-8 flex flex-col items-center lg:mt-2 ${
-            hasNetworks && !customLayout ? "" : "lg:block lg:h-[38rem]"
-          }`}
+          ref={mapScrollRef}
+          className={
+            customLayout
+              ? "mt-8 w-full overflow-x-auto overscroll-x-contain pb-1 lg:mt-2"
+              : "contents"
+          }
         >
+          <div
+            ref={mapRef}
+            className={
+              customLayout
+                ? "relative mx-auto h-[38rem] w-[64rem] lg:w-full lg:max-w-5xl"
+                : `relative mt-8 flex flex-col items-center lg:mt-2 ${
+                    hasNetworks ? "" : "lg:block lg:h-[38rem]"
+                  }`
+            }
+          >
           <svg
             className="pointer-events-none absolute inset-0 z-0 h-full w-full"
             aria-hidden="true"
@@ -524,7 +584,7 @@ export function NetworkMap({
             }
             className={
               customLayout
-                ? "z-20 flex flex-col items-center gap-1 text-sky-100 lg:absolute lg:-translate-x-1/2 lg:-translate-y-1/2"
+                ? "absolute z-20 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-[5px] text-sky-100"
                 : `relative z-20 flex flex-col items-center gap-1 text-sky-100 ${
                     hasNetworks
                       ? ""
@@ -532,31 +592,45 @@ export function NetworkMap({
                   }`
             }
           >
-            <span className="flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.22em] text-sky-100">
+            <span
+              className={`flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase text-sky-100 ${
+                customLayout ? "tracking-[0.18em]" : "tracking-[0.22em]"
+              }`}
+            >
               <Globe size={14} className="shrink-0" />
               {INTERNET_UPLINK_LABEL}
             </span>
-            <span
-              ref={routerRef}
-              aria-label="Internet (WAN) gateway core"
-              className="relative flex h-12 w-12 items-center justify-center"
-            >
-              <span className="absolute -inset-2 rounded-full border border-dashed border-cyan-300/20" />
-              <span className="absolute inset-0 animate-ping rounded-full border border-cyan-300/15 [animation-duration:4s]" />
-              <span className="absolute inset-0 rounded-full border border-cyan-300/30" />
-              <span className="absolute inset-[9px] rounded-full border border-cyan-200/20" />
-              <span className="h-2 w-2 rounded-full bg-cyan-100 shadow-[0_0_22px_rgba(34,211,238,0.95)]" />
-            </span>
+            {customLayout ? (
+              <span
+                ref={routerRef}
+                aria-label="Internet (WAN) gateway core"
+                className="h-3 w-3 rounded-full bg-cyan-100 shadow-[0_0_20px_rgba(34,211,238,0.9)]"
+              />
+            ) : (
+              <span
+                ref={routerRef}
+                aria-label="Internet (WAN) gateway core"
+                className="relative flex h-12 w-12 items-center justify-center"
+              >
+                <span className="absolute -inset-2 rounded-full border border-dashed border-cyan-300/20" />
+                <span className="absolute inset-0 animate-ping rounded-full border border-cyan-300/15 [animation-duration:4s]" />
+                <span className="absolute inset-0 rounded-full border border-cyan-300/30" />
+                <span className="absolute inset-[9px] rounded-full border border-cyan-200/20" />
+                <span className="h-2 w-2 rounded-full bg-cyan-100 shadow-[0_0_22px_rgba(34,211,238,0.95)]" />
+              </span>
+            )}
           </div>
 
           <div
-            className={`relative z-10 mt-8 grid w-full grid-cols-2 gap-3 sm:grid-cols-3 ${
+            className={
               customLayout
-                ? "lg:absolute lg:inset-0 lg:mt-0 lg:block"
-                : hasNetworks
-                  ? "items-stretch lg:mt-6 lg:grid-cols-4"
-                  : "lg:absolute lg:inset-0 lg:mt-0 lg:block"
-            }`}
+                ? "absolute inset-0 z-10 block w-full"
+                : `relative z-10 mt-8 grid w-full grid-cols-2 gap-3 sm:grid-cols-3 ${
+                    hasNetworks
+                      ? "items-stretch lg:mt-6 lg:grid-cols-4"
+                      : "lg:absolute lg:inset-0 lg:mt-0 lg:block"
+                  }`
+            }
           >
             {machines.map(renderMachine)}
             {machines.length === 0 && (
@@ -570,7 +644,7 @@ export function NetworkMap({
               aria-label="Networks"
               className={
                 customLayout
-                  ? "relative z-10 mt-8 flex w-full flex-wrap items-start justify-center gap-x-5 gap-y-4 lg:absolute lg:inset-0 lg:mt-0 lg:block"
+                  ? "absolute inset-0 z-10 block w-full"
                   : "relative z-10 mt-8 flex w-full flex-wrap items-start justify-center gap-x-5 gap-y-4 lg:mt-10"
               }
             >
@@ -600,7 +674,7 @@ export function NetworkMap({
                     }
                     className={
                       customLayout
-                        ? "flex w-24 flex-col items-center sm:w-28 lg:absolute lg:-translate-x-1/2 lg:-translate-y-1/2"
+                        ? "absolute flex w-auto max-w-[7.5rem] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1 rounded-xl border border-transparent px-2 py-1.5"
                         : "flex w-24 flex-col items-center sm:w-28"
                     }
                   >
@@ -628,7 +702,11 @@ export function NetworkMap({
                         setHoveredId(undefined);
                         setHoveredNetworkId(network.id);
                       }}
-                      className={`relative flex aspect-square w-20 cursor-pointer items-center justify-center rounded-xl border border-dashed transition duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/70 sm:w-24 ${
+                      className={`relative flex shrink-0 cursor-pointer items-center justify-center rounded-xl border border-dashed transition duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/70 ${
+                        customLayout
+                          ? "h-[3.375rem] w-[3.375rem]"
+                          : "aspect-square w-20 sm:w-24"
+                      } ${
                         activeNetwork
                           ? "border-cyan-300/70 bg-cyan-400/[0.1] text-cyan-100 shadow-[0_0_24px_rgba(34,211,238,0.22)]"
                           : "border-cyan-300/35 bg-cyan-400/[0.04] text-cyan-200/80"
@@ -636,13 +714,23 @@ export function NetworkMap({
                     >
                       <NetworkKindIcon
                         kind={network.kind}
-                        className="h-7 w-7"
+                        className={customLayout ? "h-6 w-6" : "h-7 w-7"}
                       />
-                      <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full border border-white/15 bg-slate-950 px-1 font-mono text-[9px] font-bold text-cyan-100">
+                      <span
+                        className={`absolute flex items-center justify-center rounded-full border border-white/15 bg-slate-950 px-1 font-mono font-bold text-cyan-100 ${
+                          customLayout
+                            ? "-right-1 -top-1 h-4 min-w-4 text-[8px]"
+                            : "-right-1.5 -top-1.5 h-5 min-w-5 text-[9px]"
+                        }`}
+                      >
                         {network.machineIds.length}
                       </span>
                     </button>
-                    <span className="mt-1.5 max-w-full truncate text-xs font-semibold text-white">
+                    <span
+                      className={`max-w-full truncate text-xs font-semibold text-white ${
+                        customLayout ? "leading-tight" : "mt-1.5"
+                      }`}
+                    >
                       {network.name}
                     </span>
                     <span className="font-mono text-[8px] uppercase tracking-[0.14em] text-white/35">
@@ -653,6 +741,7 @@ export function NetworkMap({
               })}
             </div>
           )}
+          </div>
         </div>
 
         <div

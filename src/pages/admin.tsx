@@ -1177,9 +1177,9 @@ function MapLayoutEditor({
         )}
       </div>
       <p className="admin-note">
-        Positions are saved as percentages of the map canvas, so the desktop
-        topology map matches this canvas. Smaller screens keep the stacked
-        layout.
+        Positions are saved as percentages of the map canvas. On every screen,
+        the topology map renders that layout on a 64rem × 38rem canvas with
+        matching node spacing, panning horizontally when space is narrow.
       </p>
     </>
   );

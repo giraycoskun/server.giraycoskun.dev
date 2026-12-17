@@ -296,7 +296,10 @@
 }
 .admin-map-canvas {
   position: relative;
+  width: 100%;
+  max-width: 64rem;
   height: 38rem;
+  margin-inline: auto;
   overflow: hidden;
   border: 1px solid #2b3951;
   border-radius: 14px;
