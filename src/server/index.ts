@@ -21,6 +21,7 @@ if (!store.hasAdmin() && process.env.ADMIN_PASSWORD_FILE) {
 const app = createApp(store, {
   origin,
   staticDir: "dist",
+  ssrDir: "dist-ssr",
   trustProxy: process.env.TRUSTED_PROXIES,
 });
 const server = app.listen(

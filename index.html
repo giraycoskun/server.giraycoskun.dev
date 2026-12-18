@@ -5,11 +5,16 @@
     <link rel="icon" type="image/svg+xml" href="/server.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Server dashboard</title>
-    <script>
+    <!--ssr-head-->
+    <script id="early-dashboard-fetch">
       // Start the first dashboard fetch while the document parses, before the
       // module graph loads; src/data/data.ts consumes it exactly once. Skipped
-      // on /admin, which reads its own endpoints.
-      if (!location.pathname.startsWith("/admin")) {
+      // on /admin, which reads its own endpoints, and on server-rendered
+      // pages, whose data is embedded by the server before this script runs.
+      if (
+        !document.getElementById("__SSR_DATA__") &&
+        !location.pathname.startsWith("/admin")
+      ) {
         window.__dashboardRequest = fetch("/api/dashboard", { credentials: "same-origin" });
       }
     </script>

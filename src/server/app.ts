@@ -1,8 +1,9 @@
 import express from "express";
 import type { Request, Response, NextFunction } from "express";
 import compression from "compression";
-import { readFileSync, readdirSync } from "node:fs";
-import { resolve } from "node:path";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { isAbsolute, relative, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { randomBytes } from "node:crypto";
 import { z, ZodError } from "zod";
 import {
@@ -14,7 +15,13 @@ import {
   configMachines,
   configNetworks,
 } from "../data/catalog.ts";
-import type { DashboardConfig, CatalogEntry } from "../data/catalog.ts";
+import { iconUrl } from "../data/catalog-shared.ts";
+import type { ClientLocation } from "../data/catalog-shared.ts";
+import type {
+  DashboardConfig,
+  DashboardData,
+  CatalogEntry,
+} from "../data/catalog.ts";
 import { Store } from "./store.ts";
 import { attachMonitorStatuses, getUptimeKumaMonitors } from "./uptime-kuma.ts";
 import { isLocalNetwork } from "./client-network.ts";
@@ -53,6 +60,72 @@ function validateIconUpload(filename: string, data: string) {
   return { ext, mime: "image/svg+xml", content } as const;
 }
 
+type SsrEntry = {
+  render(
+    url: string,
+    data: DashboardData,
+    location: ClientLocation,
+    year: number,
+  ): string;
+};
+
+const SSR_HEAD_MARKER = "<!--ssr-head-->";
+
+const HTML_ESCAPES: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+
+function escapeHtml(value: string) {
+  return value.replace(/[&<>"']/g, (char) => HTML_ESCAPES[char]);
+}
+
+function serializeInlineJson(value: unknown) {
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
+function renderSsrDocument(
+  template: string,
+  markup: string,
+  data: DashboardData,
+  location: ClientLocation,
+  year: number,
+) {
+  const root = '<div id="root"></div>';
+  if (!template.includes(root))
+    throw new Error("index.html is missing the root container.");
+  if (!template.includes(SSR_HEAD_MARKER))
+    throw new Error("index.html is missing the SSR head marker.");
+  const titlePattern = /<title>[\s\S]*?<\/title>/;
+  if (!titlePattern.test(template))
+    throw new Error("index.html is missing the title element.");
+  const iconPattern = /<link\b(?=[^>]*\brel="icon")[^>]*>/;
+  const iconTag = template.match(iconPattern)?.[0];
+  if (!iconTag || !/\bhref="[^"]*"/.test(iconTag))
+    throw new Error("index.html is missing the icon link href.");
+  const settings = data.config.settings;
+  const dataScript = `<script id="__SSR_DATA__" type="application/json">${serializeInlineJson(
+    { data, location, year },
+  )}</script>`;
+  let html = template.replace(root, () => `<div id="root">${markup}</div>`);
+  html = html.replace(titlePattern, () =>
+    `<title>${escapeHtml(settings.title)}</title>`,
+  );
+  html = html.replace(iconPattern, (tag) =>
+    tag.replace(
+      /\bhref="[^"]*"/,
+      () => `href="${escapeHtml(iconUrl(settings.favicon))}"`,
+    ),
+  );
+  return html.replace(SSR_HEAD_MARKER, () => dataScript);
+}
+
 function iconBaseName(filename: string) {
   return (
     filename
@@ -67,9 +140,22 @@ function iconBaseName(filename: string) {
 
 export function createApp(
   store: Store,
-  options: { origin: string; staticDir?: string; trustProxy?: string },
+  options: {
+    origin: string;
+    staticDir?: string;
+    ssrDir?: string;
+    trustProxy?: string;
+  },
 ) {
   const app = express();
+  if (options.staticDir && options.ssrDir) {
+    const ssrRelative = relative(
+      resolve(options.staticDir),
+      resolve(options.ssrDir),
+    );
+    if (!ssrRelative.startsWith("..") && !isAbsolute(ssrRelative))
+      throw new Error("SSR output must live outside the static directory.");
+  }
   const origin = new URL(options.origin).origin;
   const secure = origin.startsWith("https:");
   const cookieName = secure ? "__Host-dashboard" : "dashboard";
@@ -136,29 +222,44 @@ export function createApp(
       return (toLong(peer) & mask) === (toLong(base) & mask);
     });
   };
+  const firstHeaderValue = (value: string | string[] | undefined) => {
+    const raw = Array.isArray(value) ? value[0] : value;
+    return raw?.split(",")[0].trim() || undefined;
+  };
+  // Vite's proxy rewrites Host to the upstream, so the portal supplies the
+  // browser-facing host in X-Forwarded-Host. Nginx preserves Host instead.
+  const requestHost = (req: Request) =>
+    (peerIsTrustedProxy(req)
+      ? firstHeaderValue(req.headers["x-forwarded-host"])
+      : undefined) ?? firstHeaderValue(req.headers.host);
+  const requestProtocol = (req: Request) =>
+    (peerIsTrustedProxy(req)
+      ? firstHeaderValue(req.headers["x-forwarded-proto"])
+      : undefined) ?? req.protocol;
   const sameOrigin = (req: Request) => {
     const header = req.headers.origin;
     if (!header) return false;
     if (header === origin) return true;
-    // Vite's proxy rewrites Host to the upstream, so the portal supplies the
-    // browser-facing host in X-Forwarded-Host. Nginx preserves Host instead.
-    const forwardedHost = peerIsTrustedProxy(req)
-      ? req.headers["x-forwarded-host"]
-      : undefined;
-    const host = (Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost)
-      ?.split(",")[0]
-      .trim() || req.headers.host;
-    const forwardedProto = peerIsTrustedProxy(req)
-      ? req.headers["x-forwarded-proto"]
-      : undefined;
-    const proto = (Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto)
-      ?.split(",")[0]
-      .trim() || req.protocol;
     try {
       const parsed = new URL(header);
-      return parsed.host === host && parsed.protocol === `${proto}:`;
+      return (
+        parsed.host === requestHost(req) &&
+        parsed.protocol === `${requestProtocol(req)}:`
+      );
     } catch {
       return false;
+    }
+  };
+  const requestLocation = (req: Request): ClientLocation => {
+    const canonical = new URL(origin);
+    const host = requestHost(req);
+    if (host && host.toLowerCase() === canonical.host.toLowerCase())
+      return { origin: canonical.origin, hostname: canonical.hostname };
+    try {
+      const parsed = new URL(`${requestProtocol(req)}://${host ?? canonical.host}`);
+      return { origin: parsed.origin, hostname: parsed.hostname };
+    } catch {
+      return { origin: canonical.origin, hostname: canonical.hostname };
     }
   };
   app.use("/api", (req, res, next) => {
@@ -250,7 +351,7 @@ export function createApp(
     res.clearCookie(cookieName, cookieOptions).json({ authenticated: false });
   });
 
-  app.get("/api/dashboard", async (req, res) => {
+  const dashboardData = async (req: Request): Promise<DashboardData> => {
     const record = store.read();
     const admin = authenticated(req);
     // Services that only have a local address exist for LAN/Tailscale
@@ -307,7 +408,7 @@ export function createApp(
     const networks = configNetworks(record.config);
     // The full machine and network topology is public so the map looks the
     // same for anonymous and signed-in viewers.
-    res.json({
+    return {
       ...record,
       authenticated: admin,
       config: {
@@ -325,7 +426,10 @@ export function createApp(
         services,
         projects,
       },
-    });
+    };
+  };
+  app.get("/api/dashboard", async (req, res) => {
+    res.json(await dashboardData(req));
   });
   app.use("/api/admin", requireAdmin);
   // Older stored configs predate machines and networks; normalize so the
@@ -472,6 +576,67 @@ export function createApp(
     res.send(icon.content);
   });
   if (options.staticDir) {
+    let loadedSsr: { mtimeMs: number; entry: SsrEntry } | undefined;
+    let ssrLoadErrorMtime: number | undefined;
+    const loadSsrEntry = async (): Promise<SsrEntry | undefined> => {
+      if (!options.ssrDir) return undefined;
+      const entryPath = resolve(options.ssrDir, "entry-server.js");
+      let mtimeMs: number;
+      try {
+        mtimeMs = statSync(entryPath).mtimeMs;
+      } catch {
+        return undefined;
+      }
+      if (loadedSsr?.mtimeMs === mtimeMs) return loadedSsr.entry;
+      try {
+        const entryUrl = pathToFileURL(entryPath);
+        entryUrl.searchParams.set("mtime", String(mtimeMs));
+        const imported = (await import(entryUrl.href)) as Partial<SsrEntry>;
+        if (typeof imported.render !== "function")
+          throw new Error("SSR entry does not export render().");
+        const entry: SsrEntry = { render: imported.render };
+        loadedSsr = { mtimeMs, entry };
+        return entry;
+      } catch (error) {
+        if (ssrLoadErrorMtime !== mtimeMs) {
+          ssrLoadErrorMtime = mtimeMs;
+          console.error(
+            "SSR renderer failed to load; falling back to the client app.",
+            error,
+          );
+        }
+        return undefined;
+      }
+    };
+    // The landing page is rendered with the same viewer-filtered payload as
+    // /api/dashboard and hydrated from the embedded state. Because the HTML
+    // can contain private or LAN-only entries, it must never be stored by a
+    // shared cache.
+    app.get("/", async (req, res, next) => {
+      const ssr = await loadSsrEntry();
+      if (!ssr) {
+        next();
+        return;
+      }
+      try {
+        const template = readFileSync(
+          resolve(options.staticDir!, "index.html"),
+          "utf8",
+        );
+        const data = await dashboardData(req);
+        const location = requestLocation(req);
+        const year = new Date().getFullYear();
+        const markup = ssr.render(req.originalUrl || "/", data, location, year);
+        const html = renderSsrDocument(template, markup, data, location, year);
+        res
+          .set("Cache-Control", "private, no-store")
+          .type("html")
+          .send(html);
+      } catch (error) {
+        console.error("SSR render failed; falling back to the client app.", error);
+        next();
+      }
+    });
     // Hashed build assets never change under the same name; cache them hard so
     // repeat visits skip revalidation. Everything else revalidates via ETag.
     app.use(

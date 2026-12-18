@@ -1,15 +1,17 @@
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
-import { createServer } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
 import { backup } from "node:sqlite";
 import { randomBytes } from "node:crypto";
 import { Store } from "./store.ts";
 import { createApp } from "./app.ts";
+import { render as renderLanding } from "../entry-server.tsx";
+import { getAppData } from "../data/data.ts";
 import type {
   ConfigRecord,
   DashboardData,
@@ -26,6 +28,7 @@ async function instance(
   options: { trustProxy?: string; host?: string } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "dashboard-test-"));
+  const ssrDir = mkdtempSync(join(tmpdir(), "dashboard-ssr-test-"));
   const password = randomBytes(24).toString("hex");
   const store = new Store(path ?? join(dir, "dashboard.sqlite"), name);
   if (!store.hasAdmin()) await store.setPassword(password);
@@ -33,10 +36,12 @@ async function instance(
   mkdirSync(join(dir, "assets"));
   writeFileSync(join(dir, "assets", "app.js"), "console.log(1);");
   const host = options.host ?? "127.0.0.1";
-  const server = createApp(store, { origin, staticDir: dir, ...options }).listen(
-    0,
-    host,
-  );
+  const server = createApp(store, {
+    origin,
+    staticDir: dir,
+    ssrDir,
+    ...options,
+  }).listen(0, host);
   await once(server, "listening");
   const address = server.address();
   assert(address && typeof address !== "string");
@@ -52,6 +57,7 @@ async function instance(
   t.after(async () => {
     await close();
     rmSync(dir, { recursive: true, force: true });
+    rmSync(ssrDir, { recursive: true, force: true });
   });
   const request = (route: string, options: RequestInit = {}) =>
     fetch(`http://${host}:${address.port}${route}`, options);
@@ -84,7 +90,18 @@ async function instance(
     (
       await request("/api/admin/config", { headers: { Cookie: cookie } })
     ).json();
-  return { dir, store, close, request, send, login, read };
+  return {
+    dir,
+    ssrDir,
+    host,
+    port: address.port,
+    store,
+    close,
+    request,
+    send,
+    login,
+    read,
+  };
 }
 
 test("anonymous reads omit private metadata and every local endpoint; authenticated reads include them", async (t) => {
@@ -1291,6 +1308,425 @@ test("SPA deep links work, unknown APIs return JSON, and a fresh install has no 
     404,
   );
   assert.equal((await app.request("/api/health")).status, 200);
+});
+
+const ssrTemplate = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/server.svg" />
+    <title>Server dashboard</title>
+    <!--ssr-head-->
+    <script id="early-dashboard-fetch">/* early */</script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/assets/app.js"></script>
+  </body>
+</html>`;
+
+async function installFakeSsr(
+  app: { dir: string; ssrDir: string },
+  source: string,
+) {
+  mkdirSync(app.ssrDir, { recursive: true });
+  writeFileSync(join(app.ssrDir, "package.json"), '{"type":"module"}');
+  writeFileSync(join(app.ssrDir, "entry-server.js"), source);
+  writeFileSync(join(app.dir, "index.html"), ssrTemplate);
+}
+
+test("the landing page is server-rendered with viewer-filtered data and hydrates from embedded state", async (t) => {
+  const app = await instance(t);
+  const cookie = await app.login();
+  const record = await app.read(cookie);
+  record.config.settings = {
+    ...record.config.settings,
+    name: "Stabi Server",
+    title: 'A & <B> "C"',
+    favicon: "default-project.svg",
+  };
+  record.config.machines = [
+    { id: 1, name: "media", kind: "server", networkIds: [1], link: "lan" },
+  ];
+  record.config.networks = [{ id: 1, name: "core", kind: "generic" }];
+  record.config.services = [
+    {
+      id: 1,
+      title: "Public Service",
+      description: "Visible to everyone",
+      icon: "server.svg",
+      enabled: true,
+      visibility: "public",
+      machineId: 1,
+      externalUrl: "https://public.example.test",
+    },
+    {
+      id: 2,
+      title: "Private Service",
+      icon: "server.svg",
+      enabled: true,
+      visibility: "private",
+      machineId: 1,
+      localUrl: "http://secret.internal:3000",
+    },
+  ];
+  record.config.projects = [
+    {
+      id: 1,
+      title: "Public Project",
+      description: "Has </script><script>alert(1)</script> content",
+      icon: "default-project.svg",
+      enabled: true,
+      visibility: "public",
+      machineId: 1,
+      externalUrl: "https://project.example.test",
+    },
+  ];
+  assert.equal(
+    (
+      await app.send(
+        "/api/admin/config",
+        { revision: record.revision, config: record.config },
+        cookie,
+        "PUT",
+      )
+    ).status,
+    200,
+  );
+  await installFakeSsr(
+    app,
+    `export function render(url, data, location, year) {
+      return "<main data-url=\\"" + url + "\\" data-auth=\\"" + data.authenticated +
+        "\\" data-year=\\"" + year + "\\" data-origin=\\"" + location.origin + "\\">" +
+        data.config.settings.name + "|" +
+        data.config.services.map((entry) => entry.title).join(",") + "|" +
+        data.config.projects.map((entry) => entry.title).join(",") +
+        "</main>";
+    }`,
+  );
+
+  const year = new Date().getFullYear();
+  const anonymous = await app.request("/");
+  assert.equal(anonymous.status, 200);
+  assert.equal(anonymous.headers.get("cache-control"), "private, no-store");
+  const anonHtml = await anonymous.text();
+  assert.match(anonHtml, /<title>A &amp; &lt;B&gt; &quot;C&quot;<\/title>/);
+  assert.match(
+    anonHtml,
+    /<link rel="icon" type="image\/svg\+xml" href="\/default-project\.svg" \/>/,
+  );
+  assert.doesNotMatch(anonHtml, /<!--ssr-head-->/);
+  assert.match(
+    anonHtml,
+    new RegExp(
+      `<div id="root"><main data-url="/" data-auth="false" data-year="${year}" data-origin="http://127\\.0\\.0\\.1:\\d+">Stabi Server\\|Public Service\\|Public Project</main></div>`,
+    ),
+  );
+  assert.doesNotMatch(anonHtml, /Private Service/);
+  assert.ok(
+    anonHtml.indexOf('id="__SSR_DATA__"') <
+      anonHtml.indexOf('id="early-dashboard-fetch"'),
+  );
+  assert.doesNotMatch(
+    anonHtml,
+    /<script id="__SSR_DATA__" type="application\/json">[\s\S]*<\/script><script>alert\(1\)<\/script>/,
+  );
+  const script = anonHtml.match(
+    /<script id="__SSR_DATA__" type="application\/json">([\s\S]*?)<\/script>/,
+  );
+  assert(script);
+  const embedded = JSON.parse(script[1]);
+  assert.equal(embedded.data.authenticated, false);
+  assert.equal(embedded.data.config.services.length, 1);
+  assert.equal(embedded.data.config.services[0].title, "Public Service");
+  assert.equal(
+    embedded.data.config.projects[0].description,
+    "Has </script><script>alert(1)</script> content",
+  );
+  assert.equal(embedded.location.hostname, "127.0.0.1");
+  assert.match(embedded.location.origin, /^http:\/\/127\.0\.0\.1:\d+$/);
+  assert.equal(embedded.year, year);
+
+  const signedIn = await app.request("/", { headers: { Cookie: cookie } });
+  assert.equal(signedIn.status, 200);
+  assert.equal(signedIn.headers.get("cache-control"), "private, no-store");
+  const signedInHtml = await signedIn.text();
+  assert.match(
+    signedInHtml,
+    new RegExp(
+      `<main data-url="/" data-auth="true" data-year="${year}" data-origin="[^"]+">Stabi Server\\|Public Service,Private Service\\|Public Project</main>`,
+    ),
+  );
+  assert.match(signedInHtml, /Private Service/);
+
+  const query = await app.request("/?view=all");
+  assert.equal(query.status, 200);
+  assert.match(await query.text(), /data-url="\/\?view=all"/);
+
+  const forwarded = await app.request("/", {
+    headers: {
+      "X-Forwarded-Host": "alt.example.test:8443",
+      "X-Forwarded-Proto": "https",
+    },
+  });
+  assert.equal(forwarded.status, 200);
+  assert.match(
+    await forwarded.text(),
+    /data-origin="https:\/\/alt\.example\.test:8443"/,
+  );
+
+  const head = await app.request("/", { method: "HEAD" });
+  assert.equal(head.status, 200);
+  assert.equal(head.headers.get("cache-control"), "private, no-store");
+  assert.match(head.headers.get("content-type") ?? "", /text\/html/);
+
+  const otherRoute = await app.request("/catalog");
+  assert.equal(otherRoute.status, 200);
+  const otherHtml = await otherRoute.text();
+  assert.match(otherHtml, /<div id="root"><\/div>/);
+  assert.doesNotMatch(otherHtml, /__SSR_DATA__/);
+});
+
+test("SSR output lives outside the static root and cannot be fetched through encoded or normalized paths", async (t) => {
+  const app = await instance(t);
+  await installFakeSsr(
+    app,
+    `export function render() { return "<main>secret-bundle-check</main>"; }`,
+  );
+  const rendered = await app.request("/");
+  assert.equal(rendered.status, 200);
+  assert.match(await rendered.text(), /secret-bundle-check/);
+  const rawGet = (path: string) =>
+    new Promise<{ status: number; body: string }>((resolve, reject) => {
+      const req = httpRequest(
+        {
+          host: app.host,
+          port: app.port,
+          path,
+          method: "GET",
+          headers: { Accept: "*/*" },
+        },
+        (res) => {
+          let body = "";
+          res.setEncoding("utf8");
+          res.on("data", (chunk) => (body += chunk));
+          res.on("end", () => resolve({ status: res.statusCode ?? 0, body }));
+        },
+      );
+      req.on("error", reject);
+      req.end();
+    });
+  for (const path of [
+    "/server/entry-server.js",
+    "/%73erver/entry-server.js",
+    "//server/entry-server.js",
+    "/server%2Fentry-server.js",
+    "/icons/../server/entry-server.js",
+  ]) {
+    const response = await rawGet(path);
+    assert.equal(response.status, 404, `${path} must not be served`);
+    assert.doesNotMatch(
+      response.body,
+      /secret-bundle-check|export function render/,
+    );
+  }
+});
+
+test("SSR fails closed when the HTML template loses required anchors", async (t) => {
+  const app = await instance(t);
+  await installFakeSsr(
+    app,
+    `export function render() { return "<main>should-not-render</main>"; }`,
+  );
+  writeFileSync(
+    join(app.dir, "index.html"),
+    ssrTemplate.replace("<!--ssr-head-->", ""),
+  );
+  const originalError = console.error;
+  console.error = () => {};
+  try {
+    const response = await app.request("/");
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "no-cache");
+    const html = await response.text();
+    assert.match(html, /<div id="root"><\/div>/);
+    assert.doesNotMatch(html, /should-not-render|__SSR_DATA__/);
+  } finally {
+    console.error = originalError;
+  }
+});
+
+test("SSR reloads a rebuilt server bundle and re-reads the HTML template", async (t) => {
+  const app = await instance(t);
+  await installFakeSsr(
+    app,
+    `export function render() { return "<main>build-one</main>"; }`,
+  );
+  assert.match(await (await app.request("/")).text(), /build-one/);
+  const entryPath = join(app.ssrDir, "entry-server.js");
+  writeFileSync(
+    entryPath,
+    `export function render() { return "<main>build-two</main>"; }`,
+  );
+  const future = new Date(Date.now() + 2000);
+  utimesSync(entryPath, future, future);
+  assert.match(await (await app.request("/")).text(), /build-two/);
+  writeFileSync(
+    join(app.dir, "index.html"),
+    ssrTemplate.replace("/assets/app.js", "/assets/app2.js"),
+  );
+  const html = await (await app.request("/")).text();
+  assert.match(html, /build-two/);
+  assert.match(html, /\/assets\/app2\.js/);
+});
+
+test("SSR failures fall back to the client app without caching the error page", async (t) => {
+  const app = await instance(t);
+  await installFakeSsr(
+    app,
+    `export function render() { throw new Error("render boom"); }`,
+  );
+  const originalError = console.error;
+  console.error = () => {};
+  try {
+    const response = await app.request("/");
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "no-cache");
+    const html = await response.text();
+    assert.match(html, /<div id="root"><\/div>/);
+    assert.doesNotMatch(html, /__SSR_DATA__/);
+    assert.match(html, /early-dashboard-fetch/);
+  } finally {
+    console.error = originalError;
+  }
+});
+
+test("createApp rejects an SSR output directory inside the static root", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "dashboard-inside-ssr-"));
+  const store = new Store(join(dir, "dashboard.sqlite"), "inside");
+  t.after(() => {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  assert.throws(
+    () =>
+      createApp(store, {
+        origin,
+        staticDir: dir,
+        ssrDir: join(dir, "server"),
+      }),
+    /outside the static directory/,
+  );
+});
+
+test("the real SSR entry renders the landing page with the supplied year", () => {
+  const config = emptyConfig("Stabi");
+  config.settings.name = "Stack & Home";
+  config.settings.title = "Stack & Home";
+  config.settings.owner = "Giray";
+  config.machines = [
+    {
+      id: 1,
+      name: "media",
+      kind: "server",
+      networkIds: [],
+      link: "lan",
+      host: "192.168.1.20",
+    },
+  ];
+  config.services = [
+    {
+      id: 1,
+      title: "Local App",
+      description: "On LAN",
+      icon: "server.svg",
+      enabled: true,
+      visibility: "public",
+      machineId: 1,
+      localUrl: "http://{host}:8080",
+      externalUrl: "https://app.example.test",
+    },
+  ];
+  const data: DashboardData = {
+    instanceId: "ssr-test",
+    revision: 1,
+    authenticated: false,
+    config,
+  };
+  const markup = renderLanding(
+    "/",
+    data,
+    {
+      origin: "https://dashboard.example.test",
+      hostname: "dashboard.example.test",
+    },
+    2031,
+  );
+  assert.match(markup, /Hover a node to scan it/);
+  assert.match(markup, /Local App/);
+  assert.match(markup, /http:\/\/192\.168\.1\.20:8080/);
+  assert.match(markup, /2031/);
+  assert.match(markup, /Giray/);
+  assert.match(markup, /Stack/);
+});
+
+test("getAppData resolves local URLs with the supplied client location", () => {
+  const config = emptyConfig("loc");
+  config.machines = [
+    {
+      id: 1,
+      name: "media",
+      kind: "server",
+      host: "192.168.1.20",
+      networkIds: [],
+      link: "lan",
+    },
+    {
+      id: 2,
+      name: "nas",
+      kind: "nas",
+      networkIds: [],
+      link: "lan",
+    },
+  ];
+  config.services = [
+    {
+      id: 1,
+      title: "machine-host",
+      icon: "server.svg",
+      enabled: true,
+      visibility: "public",
+      machineId: 1,
+      localUrl: "http://{host}:8080",
+    },
+    {
+      id: 2,
+      title: "fallback-host",
+      icon: "server.svg",
+      enabled: true,
+      visibility: "public",
+      machineId: 2,
+      localUrl: "http://{host}:9000",
+    },
+    {
+      id: 3,
+      title: "relative",
+      icon: "server.svg",
+      enabled: true,
+      visibility: "public",
+      localUrl: "/status",
+    },
+  ];
+  const resolved = getAppData(config, {
+    origin: "https://garage.example.test:8443",
+    hostname: "garage.example.test",
+  });
+  const localUrls = Object.fromEntries(
+    resolved.localServices.map((entry) => [entry.title, entry.localUrl]),
+  );
+  assert.equal(localUrls["machine-host"], "http://192.168.1.20:8080");
+  assert.equal(localUrls["fallback-host"], "http://garage.example.test:9000");
+  assert.equal(localUrls.relative, "https://garage.example.test:8443/status");
 });
 
 test("missing assets 404 instead of the SPA shell; real assets cache immutably", async (t) => {

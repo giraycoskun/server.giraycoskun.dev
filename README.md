@@ -27,13 +27,14 @@ A dashboard for the home network, deployed on a single VPS at **[vps.giraycoskun
 Browser
   └── proxy container (Nginx, TLS on host :80/:443, renders nginx.conf)
         └── dashboard container (Node/Express)
+              ├── server-renders / from dist-ssr/ with the viewer's filtered data
               ├── serves dist/ (React SPA: LAN diagram, services, projects)
               ├── /api/dashboard (public topology, filtered services and projects)
               ├── /api/admin/* (authenticated, validated edits)
               └── /data/dashboard.sqlite (persistent volume)
 ```
 
-The VPS runs one deployment. The server is a single Node process. SQLite is opened with WAL mode and a busy timeout; run one application writer per database volume. Do not put the SQLite file on a shared network filesystem.
+The VPS runs one deployment. The server is a single Node process. SQLite is opened with WAL mode and a busy timeout; run one application writer per database volume. Do not put the SQLite file on a shared network filesystem. The landing page `/` is server-rendered with the same viewer-filtered data as `/api/dashboard` and hydrated from embedded state; the SSR bundle lives in `dist-ssr/`, outside the statically served `dist/` tree.
 
 ## Local development
 
@@ -190,13 +191,14 @@ pnpm lint
 pnpm build
 ```
 
-The tests cover anonymous field filtering, public topology and private-entry visibility, Uptime Kuma status-page URL parsing, monitor parsing, matching, preview and caching, machine, uplink, and project-hosting validation, session expiry/revocation, origin checks, stale revisions, unsafe URLs and icons, legacy migration counts, import/export, SPA deep links, restart persistence, and backup restore.
+The tests cover anonymous field filtering, public topology and private-entry visibility, server-rendered landing HTML hydration state and escaping, SSR rebuild reloads, static-path containment, Uptime Kuma status-page URL parsing, monitor parsing, matching, preview and caching, machine, uplink, and project-hosting validation, session expiry/revocation, origin checks, stale revisions, unsafe URLs and icons, legacy migration counts, import/export, SPA deep links, restart persistence, and backup restore.
 
 ## Project structure
 
 | Path | Purpose |
 | --- | --- |
 | `src/App.tsx` | Landing page, LAN diagram, and router |
+| `src/entry-server.tsx` | Server entry used to render the landing page |
 | `src/pages/admin.tsx` | Admin board, including the Machines tab |
 | `src/pages/machine.tsx` | Per-machine services and projects page |
 | `src/pages/catalog.tsx` | All services and projects grouped by machine |
@@ -228,6 +230,7 @@ The tests cover anonymous field filtering, public topology and private-entry vis
 - Services that only have a local address are served to LAN and Tailscale viewers (loopback, RFC 1918, link-local, and the Tailscale `100.64/10` + unique-local ranges) and hidden from the public internet; public entries also expose their local URL to those viewers so "Open locally" works. The client network is the socket address, or the `X-Forwarded-For` chain when `TRUSTED_PROXIES` is set — a spoofable header must never be trusted from an untrusted proxy.
 - The admin board does not run shell commands, install services, or probe arbitrary URLs. Uptime Kuma monitoring only reads the configured public status page server-side; monitor states attach only to entries the viewer can see, and the monitoring URL is hidden from anonymous dashboard responses.
 - Icon uploads accept SVG or PNG up to 512 KB. SVG scripts and event handlers are rejected, and uploaded SVGs are served with a sandboxed Content-Security-Policy.
+- Server-rendered landing HTML is personalized per viewer and sent with `Cache-Control: private, no-store`; the SSR bundle is built outside `dist/` into `dist-ssr/` and is not statically served.
 
 ## Orb setup
 
@@ -237,7 +240,7 @@ The tests cover anonymous field filtering, public topology and private-entry vis
 amp orb services ensure
 ```
 
-The portal is declared for the Vite service. The API stays on loopback and is reached through Vite's `/api` proxy.
+The portal is declared for the Vite service. Preview proxies `/` to the Express API server so the portal exercises the same server-rendered landing page as production; `/api` and `/icons` are proxied as before. Vite dev (`pnpm dev`) remains the client-side development server.
 
 ## VPS deployment
 

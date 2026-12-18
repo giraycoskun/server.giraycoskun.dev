@@ -121,6 +121,8 @@ export type MapPosition = {
   y: number;
 };
 
+export type ClientLocation = { origin: string; hostname: string };
+
 export type Network = {
   id: number;
   name: string;

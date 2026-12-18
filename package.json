@@ -10,9 +10,9 @@
   "scripts": {
     "dev": "vite",
     "dev:api": "tsx watch src/server/index.ts",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && vite build --ssr src/entry-server.tsx --outDir dist-ssr",
     "lint": "eslint .",
-    "test": "tsx --test src/server/app.test.ts",
+    "test": "tsx --tsconfig tsconfig.app.json --test src/server/app.test.ts",
     "admin:password": "node src/server/manage.ts password",
     "db:backup": "node src/server/manage.ts backup",
     "prepare": "husky",

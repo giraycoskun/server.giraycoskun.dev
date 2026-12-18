@@ -6,9 +6,14 @@ import {
   LogIn,
   Settings,
 } from "lucide-react";
-import { getAppData, useDashboard } from "./data/data.ts";
+import { getAppData, useDashboard, useEmbeddedDashboard } from "./data/data.ts";
 import { iconUrl } from "./data/catalog-shared.ts";
-import type { CatalogEntry, Machine } from "./data/catalog-shared.ts";
+import type {
+  CatalogEntry,
+  ClientLocation,
+  DashboardData,
+  Machine,
+} from "./data/catalog-shared.ts";
 import { MachineIcon } from "./components/machine-icon.tsx";
 import { MACHINE_TINTS } from "./components/machine-visuals.ts";
 import { NetworkMap } from "./components/network-map.tsx";
@@ -132,11 +137,25 @@ function MailBrandIcon({ className }: { className?: string }) {
   );
 }
 
-function HomeServerLanding() {
-  const { data, error, reload } = useDashboard();
+type AppProps = {
+  initialData?: DashboardData;
+  initialLocation?: ClientLocation;
+  initialYear?: number;
+};
+
+function HomeServerLanding({
+  initialData,
+  initialLocation,
+  initialYear,
+}: AppProps = {}) {
+  const embedded = useEmbeddedDashboard();
+  const seedData = initialData ?? embedded?.data;
+  const seedLocation = initialLocation ?? embedded?.location;
+  const year = initialYear ?? embedded?.year ?? new Date().getFullYear();
+  const { data, error, reload } = useDashboard(seedData);
   const { machines, networks, projects, remoteServices, localServices } = useMemo(
-    () => getAppData(data?.config),
-    [data],
+    () => getAppData(data?.config, seedLocation),
+    [data, seedLocation],
   );
   const [machineFilter, setMachineFilter] = useState<MachineFilter>("all");
   const [projectFilter, setProjectFilter] = useState<MachineFilter>("all");
@@ -439,7 +458,7 @@ function HomeServerLanding() {
             })}
           </div>
           <p className="text-sm text-gray-400">
-            © {new Date().getFullYear()} {settings.owner || settings.name}. All rights reserved.
+            © {year} {settings.owner || settings.name}. All rights reserved.
           </p>
         </div>
       </footer>
@@ -470,13 +489,26 @@ function ScrollToTop() {
   return null;
 }
 
-export default function App() {
+export function AppRoutes({
+  initialData,
+  initialLocation,
+  initialYear,
+}: AppProps = {}) {
   return (
-    <Router>
+    <>
       <ScrollToTop />
       <Suspense fallback={null}>
         <Routes>
-          <Route path="/" element={<HomeServerLanding />} />
+          <Route
+            path="/"
+            element={
+              <HomeServerLanding
+                initialData={initialData}
+                initialLocation={initialLocation}
+                initialYear={initialYear}
+              />
+            }
+          />
           <Route path="/catalog" element={<CatalogPage />} />
           <Route path="/machine/:id" element={<MachinePage />} />
           <Route path="/commands" element={<BashCommandsPage />} />
@@ -487,6 +519,14 @@ export default function App() {
           <Route path="*" element={<NotFound />} />
         </Routes>
       </Suspense>
+    </>
+  );
+}
+
+export default function App() {
+  return (
+    <Router>
+      <AppRoutes />
     </Router>
   );
 }

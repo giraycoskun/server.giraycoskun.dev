@@ -12,6 +12,7 @@ ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 DATABASE_PATH=/data/dashboard.sql
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/package.json ./package.json
 COPY --from=build /app/dist ./dist
+COPY --from=build /app/dist-ssr ./dist-ssr
 COPY --from=build /app/public ./public
 COPY --from=build /app/src/server ./src/server
 COPY --from=build /app/src/data/catalog.ts /app/src/data/catalog-shared.ts /app/src/data/catalog.json /app/src/data/hosted.json ./src/data/

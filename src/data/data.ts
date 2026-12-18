@@ -1,6 +1,39 @@
 import { useCallback, useEffect, useState } from "react";
 import { configMachines, configNetworks, iconUrl } from "./catalog-shared.ts";
-import type { DashboardData, DashboardConfig, CatalogEntry } from "./catalog-shared.ts";
+import type {
+  ClientLocation,
+  DashboardData,
+  DashboardConfig,
+  CatalogEntry,
+} from "./catalog-shared.ts";
+
+type EmbeddedDashboard = {
+  data: DashboardData;
+  location: ClientLocation;
+  year?: number;
+};
+
+function readEmbeddedDashboard(): EmbeddedDashboard | undefined {
+  if (typeof document === "undefined") return undefined;
+  const script = document.getElementById("__SSR_DATA__");
+  if (!script?.textContent) return undefined;
+  try {
+    return JSON.parse(script.textContent) as EmbeddedDashboard;
+  } catch {
+    return undefined;
+  }
+}
+
+// Server-rendered landings embed the viewer's dashboard data so hydration can
+// render the same markup without an immediate API request. The element is
+// removed after mount so a later SPA navigation back to "/" fetches fresh data.
+export function useEmbeddedDashboard() {
+  const [embedded] = useState(readEmbeddedDashboard);
+  useEffect(() => {
+    document.getElementById("__SSR_DATA__")?.remove();
+  }, []);
+  return embedded;
+}
 
 export class ApiError extends Error {
   status: number;
@@ -54,9 +87,10 @@ function requestDashboard(): Promise<DashboardData> {
   return parseResponse<DashboardData>(pending ?? fetch("/api/dashboard", { credentials: "same-origin" }));
 }
 
-export function useDashboard() {
-  const [data, setData] = useState<DashboardData>();
+export function useDashboard(initialData?: DashboardData) {
+  const [data, setData] = useState<DashboardData | undefined>(initialData);
   const [error, setError] = useState("");
+  const seeded = initialData !== undefined;
   const load = useCallback(() => {
     // Concurrent callers share one request; once it settles, later reloads
     // (focus, retry) fetch fresh data again.
@@ -68,7 +102,7 @@ export function useDashboard() {
       .finally(() => { if (dashboardRequest === request) dashboardRequest = undefined; });
   }, []);
   useEffect(() => {
-    void load();
+    if (!seeded) void load();
     const refresh = () => { if (document.visibilityState === "visible") void load(); };
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
@@ -82,7 +116,7 @@ export function useDashboard() {
       document.removeEventListener("visibilitychange", refresh);
       channel?.close();
     };
-  }, [load]);
+  }, [load, seeded]);
   useEffect(() => {
     if (!data) return;
     document.title = data.config.settings.title;
@@ -106,17 +140,18 @@ function usableHost(value: string | undefined) {
   }
 }
 
-export function getAppData(config?: DashboardConfig) {
+export function getAppData(config?: DashboardConfig, location?: ClientLocation) {
   const machines = config ? configMachines(config) : [];
+  const clientLocation = location ?? window.location;
   const resolveEntry = (entry: CatalogEntry): CatalogEntry => {
     if (!entry.localUrl) return entry;
     const machineHost =
       entry.machineId !== undefined
         ? machines.find((item) => item.id === entry.machineId)?.host
         : undefined;
-    const localHost = usableHost(machineHost) || window.location.hostname;
+    const localHost = usableHost(machineHost) || clientLocation.hostname;
     const localUrl = entry.localUrl.startsWith("/")
-      ? new URL(entry.localUrl, window.location.origin).href
+      ? new URL(entry.localUrl, clientLocation.origin).href
       : entry.localUrl.replaceAll("{host}", localHost);
     return { ...entry, localUrl };
   };
