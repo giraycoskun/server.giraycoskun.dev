@@ -127,6 +127,11 @@ function renderSsrDocument(
   return html.replace(SSR_HEAD_MARKER, () => dataScript);
 }
 
+function recordTiming(res: Response, name: string, start: number) {
+  const duration = (performance.now() - start).toFixed(2);
+  res.append("Server-Timing", `${name};dur=${duration}`);
+}
+
 function iconBaseName(filename: string) {
   return (
     filename
@@ -352,8 +357,13 @@ export function createApp(
     res.clearCookie(cookieName, cookieOptions).json({ authenticated: false });
   });
 
-  const dashboardData = async (req: Request): Promise<DashboardData> => {
+  const dashboardData = async (
+    req: Request,
+    res: Response,
+  ): Promise<DashboardData> => {
+    const readStart = performance.now();
     const record = store.read();
+    recordTiming(res, "config", readStart);
     const admin = authenticated(req);
     // Services that only have a local address exist for LAN/Tailscale
     // viewers and signed-in admins; the public internet sees nothing of them.
@@ -396,10 +406,12 @@ export function createApp(
         });
     // Optional badges must not hold up SSR or the API for Kuma's full timeout.
     // A slow request still fills the shared cache for the next dashboard load.
+    const monitorStart = performance.now();
     const monitors = await Promise.race([
       getUptimeKumaMonitors(record.config.monitoring.uptimeKuma),
       delay(200, [], { ref: false }),
     ]);
+    recordTiming(res, "monitor", monitorStart);
     const services = attachMonitorStatuses(
       filter(record.config.services),
       monitors,
@@ -433,7 +445,7 @@ export function createApp(
     };
   };
   app.get("/api/dashboard", async (req, res) => {
-    res.json(await dashboardData(req));
+    res.json(await dashboardData(req, res));
   });
   app.use("/api/admin", requireAdmin);
   // Older stored configs predate machines and networks; normalize so the
@@ -617,6 +629,7 @@ export function createApp(
     // can contain private or LAN-only entries, it must never be stored by a
     // shared cache.
     app.get("/", async (req, res, next) => {
+      const loadStart = performance.now();
       const ssr = await loadSsrEntry();
       if (!ssr) {
         next();
@@ -627,11 +640,14 @@ export function createApp(
           resolve(options.staticDir!, "index.html"),
           "utf8",
         );
-        const data = await dashboardData(req);
+        recordTiming(res, "template", loadStart);
+        const data = await dashboardData(req, res);
+        const renderStart = performance.now();
         const location = requestLocation(req);
         const year = new Date().getFullYear();
         const markup = ssr.render(req.originalUrl || "/", data, location, year);
         const html = renderSsrDocument(template, markup, data, location, year);
+        recordTiming(res, "render", renderStart);
         res
           .set("Cache-Control", "private, no-store")
           .type("html")

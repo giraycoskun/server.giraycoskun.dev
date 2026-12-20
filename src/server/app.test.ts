@@ -1089,7 +1089,9 @@ test("slow monitoring does not block the dashboard and fills the cache later", a
   }];
   const saved = await app.send("/api/admin/config", { revision, config }, cookie, "PUT");
   assert.equal(saved.status, 200);
-  const first: DashboardData = await (await app.request("/api/dashboard")).json();
+  const response = await app.request("/api/dashboard");
+  assert.match(response.headers.get("server-timing") ?? "", /^config;dur=[\d.]+, monitor;dur=[\d.]+$/);
+  const first: DashboardData = await response.json();
   assert.equal(first.config.services[0].monitorStatus, undefined);
   const preview = await app.request("/api/admin/monitoring", { headers: { Cookie: cookie } });
   assert.equal((await preview.json()).monitors[0].state, "up");
@@ -1445,6 +1447,10 @@ test("the landing page is server-rendered with viewer-filtered data and hydrates
   const anonymous = await app.request("/");
   assert.equal(anonymous.status, 200);
   assert.equal(anonymous.headers.get("cache-control"), "private, no-store");
+  assert.match(
+    anonymous.headers.get("server-timing") ?? "",
+    /^template;dur=[\d.]+, config;dur=[\d.]+, monitor;dur=[\d.]+, render;dur=[\d.]+$/,
+  );
   const anonHtml = await anonymous.text();
   assert.match(anonHtml, /<title>A &amp; &lt;B&gt; &quot;C&quot;<\/title>/);
   assert.match(

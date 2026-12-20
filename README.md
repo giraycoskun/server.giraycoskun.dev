@@ -249,6 +249,14 @@ from main. GitHub sends signed push events to the VPS dashboard hook.
 Keep force deploy enabled for source-only changes. Traefik owns TLS.
 Update TRUSTED_PROXIES if Traefik's proxy network IP changes.
 
+For slow loads, open the document request in the browser's Network panel and
+check `Server-Timing`. Both `/` and `/api/dashboard` report the SQLite config
+read (`config`) and time spent waiting for Uptime Kuma (`monitor`) in ms.
+The landing page also reports loading the renderer and HTML (`template`) and
+generating the page (`render`). These timings exclude proxy and network time.
+After 200 ms the dashboard skips badges for that response while Kuma continues
+to populate the cache. The admin monitoring preview waits for the full result.
+
 On a fresh volume only, import the hosted inventory once with
 `sudo docker exec server-dashboard-dashboard-1 node src/server/manage.ts seed`.
 This loads src/data/hosted.json. The legacy preview in Admin loads a different
