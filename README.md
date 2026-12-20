@@ -254,8 +254,10 @@ check `Server-Timing`. Both `/` and `/api/dashboard` report the SQLite config
 read (`config`) and time spent waiting for Uptime Kuma (`monitor`) in ms.
 The landing page also reports loading the renderer and HTML (`template`) and
 generating the page (`render`). These timings exclude proxy and network time.
-After 200 ms the dashboard skips badges for that response while Kuma continues
-to populate the cache. The admin monitoring preview waits for the full result.
+After 30 seconds the next request refreshes Kuma in the background. The dashboard
+can reuse badges less than 60 seconds old during that refresh. Without recent
+data it waits up to 200 ms, then omits badges. A failed refresh clears badges
+and backs off for five seconds. The admin preview waits for any pending refresh.
 
 On a fresh volume only, import the hosted inventory once with
 `sudo docker exec server-dashboard-dashboard-1 node src/server/manage.ts seed`.

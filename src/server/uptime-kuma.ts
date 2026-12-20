@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import type {
   CatalogEntry,
@@ -14,6 +15,7 @@ export type UptimeKumaMonitor = {
 };
 
 const CACHE_TTL_MS = 30_000;
+const MAX_BADGE_AGE_MS = 60_000;
 const FAILURE_TTL_MS = 5_000;
 const REQUEST_TIMEOUT_MS = 4_000;
 
@@ -54,7 +56,11 @@ const STATE_BY_STATUS: Record<number, MonitorState> = {
   3: "maintenance",
 };
 
-type CacheEntry = { expiresAt: number; monitors: UptimeKumaMonitor[] };
+type CacheEntry = {
+  expiresAt: number;
+  staleUntil: number;
+  monitors: UptimeKumaMonitor[];
+};
 
 const cache = new Map<string, CacheEntry>();
 const inFlight = new Map<string, Promise<UptimeKumaMonitor[]>>();
@@ -96,6 +102,7 @@ async function loadMonitors(
 
 export async function getUptimeKumaMonitors(
   settings: UptimeKumaSettings,
+  consumer: "dashboard" | "admin",
 ): Promise<UptimeKumaMonitor[]> {
   if (!settings.enabled || !settings.url.trim() || !settings.slug.trim())
     return [];
@@ -106,14 +113,20 @@ export async function getUptimeKumaMonitors(
   if (!pending) {
     pending = loadMonitors(settings)
       .then((monitors) => {
+        const now = Date.now();
         cache.set(key, {
-          expiresAt: Date.now() + CACHE_TTL_MS,
+          expiresAt: now + CACHE_TTL_MS,
+          staleUntil: now + MAX_BADGE_AGE_MS,
           monitors,
         });
         return monitors;
       })
       .catch(() => {
-        cache.set(key, { expiresAt: Date.now() + FAILURE_TTL_MS, monitors: [] });
+        cache.set(key, {
+          expiresAt: Date.now() + FAILURE_TTL_MS,
+          staleUntil: 0,
+          monitors: [],
+        });
         return [];
       })
       .finally(() => {
@@ -121,7 +134,10 @@ export async function getUptimeKumaMonitors(
       });
     inFlight.set(key, pending);
   }
-  return pending;
+  if (consumer === "admin") return pending;
+  // Refresh on demand without blocking visitors or polling an idle dashboard.
+  if (cached && cached.staleUntil > Date.now()) return cached.monitors;
+  return Promise.race([pending, delay(200, [], { ref: false })]);
 }
 
 function normalizedMonitorUrl(value: string | undefined) {

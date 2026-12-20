@@ -1064,10 +1064,18 @@ test("Uptime Kuma status-page monitors attach to visible entries and are cached"
 
 test("slow monitoring does not block the dashboard and fills the cache later", async (t) => {
   let requests = 0;
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  let releaseRefresh!: () => void;
+  const refresh = new Promise<void>((resolve) => { releaseRefresh = resolve; });
   const stub = createServer((req, res) => {
     requests++;
     if (req.url?.includes("/heartbeat/")) {
-      setTimeout(() => res.end('{"heartbeatList":{"1":[{"status":1}]}}'), 800);
+      if (requests <= 2) {
+        setTimeout(() => res.end('{"heartbeatList":{"1":[{"status":1}]}}'), 400);
+      } else {
+        void refresh.then(() => res.end('{"heartbeatList":{"1":[{"status":0}]}}'));
+      }
     } else {
       res.end('{"publicGroupList":[{"monitorList":[{"id":1,"name":"Media"}]}]}');
     }
@@ -1098,6 +1106,17 @@ test("slow monitoring does not block the dashboard and fills the cache later", a
   const next: DashboardData = await (await app.request("/api/dashboard")).json();
   assert.equal(next.config.services[0].monitorStatus?.state, "up");
   assert.equal(requests, 2);
+
+  now += 30_000;
+  const refreshing: DashboardData = await (await app.request("/api/dashboard")).json();
+  assert.equal(refreshing.config.services[0].monitorStatus?.state, "up");
+  now += 30_000;
+  const expired: DashboardData = await (await app.request("/api/dashboard")).json();
+  assert.equal(expired.config.services[0].monitorStatus, undefined);
+  releaseRefresh();
+  const updated = await app.request("/api/admin/monitoring", { headers: { Cookie: cookie } });
+  assert.equal((await updated.json()).monitors[0].state, "down");
+  assert.equal(requests, 4);
 });
 
 test("Uptime Kuma monitoring validates settings and hides statuses when upstream fails", async (t) => {
