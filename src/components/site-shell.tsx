@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { APP_VERSION } from "../version.ts";
 
 export function SiteShell({
   children,
@@ -42,7 +43,8 @@ export function SiteShell({
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-6 text-sm text-gray-400 md:flex-row">
           <p>© {new Date().getFullYear()} {owner || "localhost"}. All rights reserved.</p>
           <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-gray-500">
-            LAN map // home sector
+            LAN map // home sector{" "}
+            <span className="normal-case tracking-normal text-gray-400">{APP_VERSION}</span>
           </p>
         </div>
       </footer>

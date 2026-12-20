@@ -487,7 +487,10 @@ function MachineManager({
               />
             </Field>
             <div className="admin-grid">
-              <Field label="Kind">
+              <Field
+                label="Kind"
+                hint="Use Cloud for managed deployment environments such as Vercel or Cloudflare Pages."
+              >
                 <select
                   value={machine.kind}
                   onChange={(e) =>

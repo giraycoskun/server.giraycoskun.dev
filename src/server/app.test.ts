@@ -9,16 +9,27 @@ import { createServer, request as httpRequest } from "node:http";
 import { backup } from "node:sqlite";
 import { randomBytes } from "node:crypto";
 import { brotliCompressSync } from "node:zlib";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { StaticRouter } from "react-router-dom";
 import { Store } from "./store.ts";
 import { createApp } from "./app.ts";
 import { render as renderLanding } from "../entry-server.tsx";
+import { SiteShell } from "../components/site-shell.tsx";
+import { APP_VERSION } from "../version.ts";
+import { version as packageVersion } from "../../package.json";
 import { getAppData } from "../data/data.ts";
 import type {
   ConfigRecord,
   DashboardData,
   CatalogEntry,
+  Machine,
 } from "../data/catalog.ts";
-import { emptyConfig, DEFAULT_CATEGORIES } from "../data/catalog.ts";
+import {
+  emptyConfig,
+  DEFAULT_CATEGORIES,
+  machineKindLabel,
+} from "../data/catalog.ts";
 import { parseUptimeKumaStatusPageUrl } from "../data/catalog-shared.ts";
 
 const origin = "https://dashboard.example.test";
@@ -1734,6 +1745,33 @@ test("the real SSR entry renders the landing page with the supplied year", () =>
   assert.match(markup, /Stack/);
 });
 
+test("footers display the package version", () => {
+  assert.equal(APP_VERSION, `v${packageVersion}`);
+  const home = renderLanding(
+    "/",
+    {
+      instanceId: "version-test",
+      revision: 1,
+      authenticated: false,
+      config: emptyConfig("version-test"),
+    },
+    {
+      origin: "https://dashboard.example.test",
+      hostname: "dashboard.example.test",
+    },
+    2031,
+  );
+  assert.ok(home.includes(`>${APP_VERSION}<`));
+  const shell = renderToStaticMarkup(
+    createElement(
+      StaticRouter,
+      { location: "/catalog" },
+      createElement(SiteShell, { owner: "Version Test", children: "Page body" }),
+    ),
+  );
+  assert.ok(shell.includes(`>${APP_VERSION}<`));
+});
+
 test("getAppData resolves local URLs with the supplied client location", () => {
   const config = emptyConfig("loc");
   config.machines = [
@@ -2035,6 +2073,36 @@ test("all machines and networks are published to every viewer while private entr
   ).json();
   assert.deepEqual(migratedDashboard.config.machines[0].networkIds, [1]);
   assert.equal("networkId" in migratedDashboard.config.machines[0], false);
+});
+
+test("cloud machines are accepted and labeled for managed deployments", async (t) => {
+  const app = await instance(t);
+  const cookie = await app.login();
+  const record = await app.read(cookie);
+  const config = structuredClone(record.config);
+  config.machines = [
+    { id: 1, name: "vercel", kind: "cloud", link: "tunnel", networkIds: [] },
+  ];
+  const saved = await app.send(
+    "/api/admin/config",
+    { revision: record.revision, config },
+    cookie,
+    "PUT",
+  );
+  assert.equal(saved.status, 200);
+  const stored = await app.read(cookie);
+  assert.equal(stored.config.machines[0].kind, "cloud");
+  assert.equal(machineKindLabel("cloud"), "Cloud");
+  const invalid = structuredClone(stored.config);
+  invalid.machines[0].kind = "unknown" as Machine["kind"];
+  const rejected = await app.send(
+    "/api/admin/config",
+    { revision: stored.revision, config: invalid },
+    cookie,
+    "PUT",
+  );
+  assert.equal(rejected.status, 400);
+  assert.equal((await app.read(cookie)).config.machines[0].kind, "cloud");
 });
 
 test("machine references and IDs are validated before saving", async (t) => {

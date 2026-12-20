@@ -1,5 +1,6 @@
 import {
   Box,
+  Cloud,
   Cpu,
   HardDrive,
   Laptop,
@@ -25,6 +26,7 @@ const ICONS: Record<MachineKind, LucideIcon> = {
   tv: Tv,
   router: Router,
   gateway: Network,
+  cloud: Cloud,
   iot: Cpu,
   printer: Printer,
   other: Box,

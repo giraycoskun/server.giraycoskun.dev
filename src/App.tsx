@@ -16,6 +16,7 @@ import type {
 } from "./data/catalog-shared.ts";
 import { MachineIcon } from "./components/machine-icon.tsx";
 import { MACHINE_TINTS } from "./components/machine-visuals.ts";
+import { APP_VERSION } from "./version.ts";
 import { NetworkMap } from "./components/network-map.tsx";
 import type { NetworkMachine } from "./components/network-map.tsx";
 import { EntryGrid, SectionRule } from "./components/catalog-cards.tsx";
@@ -482,8 +483,9 @@ function HomeServerLanding({
               );
             })}
           </div>
-          <p className="text-sm text-gray-400">
-            © {year} {settings.owner || settings.name}. All rights reserved.
+          <p className="text-center text-sm text-gray-400 md:text-right">
+            © {year} {settings.owner || settings.name}. All rights reserved.{" "}
+            <span className="font-mono text-xs text-gray-500">{APP_VERSION}</span>
           </p>
         </div>
       </footer>
