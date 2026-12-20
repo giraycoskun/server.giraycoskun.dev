@@ -26,7 +26,8 @@ services:
     init: true
     restart: unless-stopped
     depends_on:
-      - dashboard
+      dashboard:
+        condition: service_healthy
     environment:
       DASHBOARD_DOMAIN: ${DASHBOARD_DOMAIN:?Set the dashboard domain in .env}
       TLS_CERT: ${TLS_CERT:-/etc/nginx/certs/fullchain.pem}

@@ -79,6 +79,8 @@ export default defineConfig(({ isSsrBuild }) => ({
   optimizeDeps: { include: ["react", "react-dom", "react-router-dom", "lucide-react"] },
   ...(isSsrBuild
     ? {
+        // Bundle only the icons we render instead of loading the entire library on first request.
+        ssr: { noExternal: ["lucide-react"] },
         build: {
           rollupOptions: {
             output: {
