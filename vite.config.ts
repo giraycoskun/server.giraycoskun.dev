@@ -3,6 +3,9 @@ import type { NextFunction, Request, Response } from "express";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import compression from "compression";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { brotliCompressSync } from "node:zlib";
 import { request as httpRequest } from "node:http";
 import type { OutgoingHttpHeaders } from "node:http";
 
@@ -15,6 +18,17 @@ export default defineConfig(({ isSsrBuild }) => ({
   plugins: [
     react(),
     tailwindcss(),
+    !isSsrBuild && {
+      name: "precompress-assets",
+      writeBundle({ dir }, bundle) {
+        if (!dir) return;
+        for (const name of Object.keys(bundle)) {
+          if (!/^assets\/[^/]+\.(js|css)$/.test(name)) continue;
+          const path = join(dir, name);
+          writeFileSync(`${path}.br`, brotliCompressSync(readFileSync(path)));
+        }
+      },
+    },
     {
       name: "preview-compression",
       configurePreviewServer(server) {

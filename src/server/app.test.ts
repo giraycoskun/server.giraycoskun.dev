@@ -8,6 +8,7 @@ import { once } from "node:events";
 import { createServer, request as httpRequest } from "node:http";
 import { backup } from "node:sqlite";
 import { randomBytes } from "node:crypto";
+import { brotliCompressSync } from "node:zlib";
 import { Store } from "./store.ts";
 import { createApp } from "./app.ts";
 import { render as renderLanding } from "../entry-server.tsx";
@@ -1800,6 +1801,23 @@ test("missing assets 404 instead of the SPA shell; real assets cache immutably",
   const asset = await app.request("/assets/app.js");
   assert.equal(asset.status, 200);
   assert.match(asset.headers.get("cache-control")!, /immutable/);
+  assert.equal(await asset.text(), "console.log(1);");
+  const compressed = brotliCompressSync("console.log(1);");
+  writeFileSync(join(app.dir, "assets", "app.js.br"), compressed);
+  const br = await app.request("/assets/app.js?v=1", {
+    headers: { "Accept-Encoding": "gzip, br" },
+  });
+  assert.equal(br.headers.get("content-encoding"), "br");
+  assert.equal(br.headers.get("content-length"), String(compressed.length));
+  assert.match(br.headers.get("content-type")!, /javascript/);
+  assert.match(br.headers.get("cache-control")!, /immutable/);
+  assert.match(br.headers.get("vary")!, /Accept-Encoding/i);
+  assert.equal(await br.text(), "console.log(1);");
+  const plain = await app.request("/assets/app.js", {
+    headers: { "Accept-Encoding": "br;q=0, identity" },
+  });
+  assert.equal(plain.headers.get("content-encoding"), null);
+  assert.equal(await plain.text(), "console.log(1);");
   writeFileSync(join(app.dir, "server.svg"), "<svg />");
   const image = await app.request("/server.svg");
   assert.equal(image.status, 200);

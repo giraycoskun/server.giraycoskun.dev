@@ -656,13 +656,27 @@ export function createApp(
     });
     // Hashed build assets never change under the same name; cache them hard so
     // repeat visits skip revalidation. Everything else revalidates via ETag.
+    const assets = resolve(options.staticDir, "assets");
+    const assetCache = { immutable: true, maxAge: "1y" };
     app.use(
       "/assets",
-      express.static(resolve(options.staticDir, "assets"), {
-        immutable: true,
-        maxAge: "1y",
-        dotfiles: "deny",
-      }),
+      (req, res, next) => {
+        if (!["GET", "HEAD"].includes(req.method) || !/^\/[\w-]+\.(js|css)$/.test(req.path))
+          return next();
+        res.vary("Accept-Encoding");
+        if (req.acceptsEncodings("br", "identity") !== "br") return next();
+        res.sendFile(`${req.path.slice(1)}.br`, {
+          ...assetCache,
+          root: assets,
+          headers: {
+            "Content-Encoding": "br",
+            "Content-Type": req.path.endsWith(".js") ? "text/javascript" : "text/css",
+          },
+        }, (error?: NodeJS.ErrnoException) => {
+          if (error) next(error.code === "ENOENT" ? undefined : error);
+        });
+      },
+      express.static(assets, { ...assetCache, dotfiles: "deny" }),
     );
     app.use(
       express.static(resolve(options.staticDir), {
