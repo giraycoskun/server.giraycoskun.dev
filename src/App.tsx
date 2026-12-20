@@ -454,8 +454,8 @@ function HomeServerLanding({
       </div>
 
       <footer className="mt-16 border-t border-white/10 bg-gray-950/55 py-6 text-white backdrop-blur-xl backdrop-saturate-150">
-        <div className="container mx-auto flex flex-col items-center justify-between gap-4 px-6 md:flex-row">
-          <div className="flex items-center space-x-4">
+        <div className="container mx-auto grid grid-cols-1 items-center justify-items-center gap-3 px-6 md:grid-cols-[1fr_auto_1fr] md:gap-4">
+          <div className="flex items-center space-x-4 md:justify-self-start">
             {settings.email && (
               <a
                 href={`mailto:${settings.email}`}
@@ -483,9 +483,9 @@ function HomeServerLanding({
               );
             })}
           </div>
-          <p className="text-center text-sm text-gray-400 md:text-right">
-            © {year} {settings.owner || settings.name}. All rights reserved.{" "}
-            <span className="font-mono text-xs text-gray-500">{APP_VERSION}</span>
+          <p className="font-mono text-xs text-gray-500">{APP_VERSION}</p>
+          <p className="text-center text-sm text-gray-400 md:justify-self-end md:text-right">
+            © {year} {settings.owner || settings.name}. All rights reserved.
           </p>
         </div>
       </footer>

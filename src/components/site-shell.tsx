@@ -40,11 +40,13 @@ export function SiteShell({
       </div>
 
       <footer className="relative mt-16 border-t border-white/10 bg-gray-950/55 py-6 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-6 text-sm text-gray-400 md:flex-row">
-          <p>© {new Date().getFullYear()} {owner || "localhost"}. All rights reserved.</p>
-          <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-gray-500">
-            LAN map // home sector{" "}
-            <span className="normal-case tracking-normal text-gray-400">{APP_VERSION}</span>
+        <div className="mx-auto grid max-w-7xl grid-cols-1 items-center justify-items-center gap-2 px-6 text-sm text-gray-400 md:grid-cols-[1fr_auto_1fr]">
+          <p className="text-center md:justify-self-start md:text-left">
+            © {new Date().getFullYear()} {owner || "localhost"}. All rights reserved.
+          </p>
+          <p className="font-mono text-xs text-gray-500">{APP_VERSION}</p>
+          <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-gray-500 md:justify-self-end">
+            LAN map // home sector
           </p>
         </div>
       </footer>
