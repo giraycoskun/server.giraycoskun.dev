@@ -503,7 +503,7 @@ function MachineManager({
               </Field>
               <Field
                 label="LAN IP or hostname"
-                hint="Optional. Used for {host} in local URLs of hosted services and projects, and shown on the map."
+                hint="Optional. Used for {host} in local URLs of hosted services and projects."
               >
                 <input
                   maxLength={253}

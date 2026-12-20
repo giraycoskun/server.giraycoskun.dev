@@ -118,7 +118,6 @@ export default function MachinePage() {
           </h1>
           <p className="mt-1 text-sm text-white/50">
             {machineKindLabel(machine.kind)}
-            {machine.host ? ` · ${machine.host}` : ""}
           </p>
           {machine.description && (
             <p className="mt-3 max-w-2xl text-sm leading-relaxed text-white/60">

@@ -1727,6 +1727,8 @@ test("the real SSR entry renders the landing page with the supplied year", () =>
   assert.match(markup, /Hover a node to scan it/);
   assert.match(markup, /Local App/);
   assert.match(markup, /http:\/\/192\.168\.1\.20:8080/);
+  // Machine hosts resolve local links without being displayed as labels.
+  assert.doesNotMatch(markup.replace(/<[^>]*>/g, " "), /192\.168\.1\.20/);
   assert.match(markup, /2031/);
   assert.match(markup, /Giray/);
   assert.match(markup, /Stack/);

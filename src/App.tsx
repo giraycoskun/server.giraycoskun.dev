@@ -434,11 +434,6 @@ function HomeServerLanding({
                     {group.services.length === 1 ? "service" : "services"}
                   </span>
                   <span className="h-px flex-1 bg-white/10" />
-                  {group.machine?.host && (
-                    <span className="hidden text-xs text-white/30 sm:inline">
-                      {group.machine.host}
-                    </span>
-                  )}
                 </div>
                 <EntryGrid
                   entries={group.services}

@@ -66,11 +66,6 @@ function MachineGroupHeading({ group }: { group: Group }) {
         {group.entries.length === 1 ? "entry" : "entries"}
       </span>
       <span className="h-px flex-1 bg-white/10" />
-      {group.machine?.host && (
-        <span className="hidden text-xs text-white/30 sm:inline">
-          {group.machine.host}
-        </span>
-      )}
     </div>
   );
 }

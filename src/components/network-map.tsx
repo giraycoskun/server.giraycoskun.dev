@@ -774,9 +774,6 @@ export function NetworkMap({
                     {network.name}
                   </span>
                 ))}
-                {active.host && (
-                  <span className="font-mono text-[9px] text-white/30">{active.host}</span>
-                )}
                 <span className="ml-auto font-mono text-[10px] text-white/40">
                   {active.services.length} SVC
                 </span>
