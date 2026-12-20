@@ -191,7 +191,7 @@ pnpm lint
 pnpm build
 ```
 
-The tests cover anonymous field filtering, public topology and private-entry visibility, server-rendered landing HTML hydration state and escaping, SSR rebuild reloads, static-path containment, Uptime Kuma status-page URL parsing, monitor parsing, matching, preview and caching, machine, uplink, and project-hosting validation, session expiry/revocation, origin checks, stale revisions, unsafe URLs and icons, legacy migration counts, import/export, SPA deep links, restart persistence, and backup restore.
+The tests cover anonymous field filtering, public topology and private-entry visibility, server-rendered landing HTML hydration state and escaping, SSR rebuild reloads, static-path containment, Uptime Kuma status-page URL parsing, monitor parsing, matching, preview and caching, machine, uplink, and project-hosting validation, release version bumps, session expiry/revocation, origin checks, stale revisions, unsafe URLs and icons, legacy migration counts, import/export, SPA deep links, restart persistence, and backup restore.
 
 ## Project structure
 
@@ -211,6 +211,7 @@ The tests cover anonymous field filtering, public topology and private-entry vis
 | `src/server/uptime-kuma.ts` | Cached public status-page client and monitor matching |
 | `src/server/index.ts` | Production/dev entrypoint |
 | `src/server/manage.ts` | Password, backup, and hosted seed CLI |
+| `src/server/release.ts` | Release version calculation and package version bump CLI |
 | `src/server/app.test.ts` | API integration tests |
 | `src/data/catalog.json` | Legacy catalog used only by the import preview |
 | `src/data/hosted.json` | One-time hosted inventory imported by `manage.ts seed` |
@@ -218,6 +219,7 @@ The tests cover anonymous field filtering, public topology and private-entry vis
 | `compose.komodo.yaml` | Komodo stack deployed behind Traefik |
 | `nginx.conf` | Reverse-proxy template |
 | `.amp/services.yaml` | Orb services: production Vite preview and the API |
+| `.github/workflows/release.yml` | Manual main-branch release and GitHub Release workflow |
 
 ## Security notes
 
@@ -241,6 +243,26 @@ amp orb services ensure
 ```
 
 The portal is declared for the Vite service. Preview proxies `/` to the Express API server so the portal exercises the same server-rendered landing page as production; `/api` and `/icons` are proxied as before. Vite dev (`pnpm dev`) remains the client-side development server.
+
+## Releases
+
+Cut a release from **main** with the **Release** GitHub Actions workflow
+(`workflow_dispatch`). Choose a `patch`, `minor`, or `major` bump, or provide an
+exact `MAJOR.MINOR.PATCH` version (an optional leading `v` is accepted). The
+workflow:
+
+1. Rejects an invalid version, a version not greater than the current package version, or an existing release tag.
+2. Updates `package.json`; the footer reads this version automatically.
+3. Runs lint, tests, and the production build.
+4. Commits `chore(release): vX.Y.Z`, creates an annotated tag, and pushes the commit and tag atomically to `main`.
+5. Creates a GitHub Release with generated release notes.
+6. Fast-forwards `dev` to the release commit when `dev` has not diverged.
+
+The workflow uses the built-in GitHub token by default and runs the same checks
+before pushing. Add an optional `RELEASE_TOKEN` repository secret (a fine-grained
+PAT with Contents read/write access) if you also want the release push to
+trigger the normal CI workflow. The workflow refuses to run from any branch
+other than `main`.
 
 ## VPS deployment
 

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
@@ -13,6 +13,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { StaticRouter } from "react-router-dom";
 import { Store } from "./store.ts";
+import { nextReleaseVersion, updatePackageVersion } from "./release.ts";
 import { createApp } from "./app.ts";
 import { render as renderLanding } from "../entry-server.tsx";
 import { SiteShell } from "../components/site-shell.tsx";
@@ -1770,6 +1771,34 @@ test("footers display the package version", () => {
     ),
   );
   assert.ok(shell.includes(`>${APP_VERSION}<`));
+});
+
+test("release versions are bumped, validated, and written to package.json", (t) => {
+  assert.equal(nextReleaseVersion("2.1.0", "patch"), "2.1.1");
+  assert.equal(nextReleaseVersion("2.1.0", "minor"), "2.2.0");
+  assert.equal(nextReleaseVersion("2.1.0", "major"), "3.0.0");
+  assert.equal(nextReleaseVersion("2.1.0", "patch", "v2.4.0"), "2.4.0");
+  assert.throws(
+    () => nextReleaseVersion("2.1.0", "patch", "2.1.0"),
+    /greater than current version/,
+  );
+  assert.throws(
+    () => nextReleaseVersion("2.1.0", "patch", "2.0.9"),
+    /greater than current version/,
+  );
+  assert.throws(() => nextReleaseVersion("2.1.0", "patch", "2.2"), /MAJOR/);
+  assert.throws(() => nextReleaseVersion("2.1.0", "feature"), /patch, minor, or major/);
+
+  const dir = mkdtempSync(join(tmpdir(), "release-test-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const packagePath = join(dir, "package.json");
+  writeFileSync(packagePath, `${JSON.stringify({ name: "release-test", version: "2.1.0" }, null, 2)}\n`);
+  updatePackageVersion(packagePath, "2.2.0");
+  assert.deepEqual(JSON.parse(readFileSync(packagePath, "utf8")), {
+    name: "release-test",
+    version: "2.2.0",
+  });
+  assert.throws(() => updatePackageVersion(packagePath, "2.2"), /MAJOR/);
 });
 
 test("getAppData resolves local URLs with the supplied client location", () => {
