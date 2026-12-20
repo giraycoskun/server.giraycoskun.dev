@@ -19,7 +19,7 @@ import { MACHINE_TINTS } from "./components/machine-visuals.ts";
 import { NetworkMap } from "./components/network-map.tsx";
 import type { NetworkMachine } from "./components/network-map.tsx";
 import { EntryGrid, SectionRule } from "./components/catalog-cards.tsx";
-import { useState, useEffect, useMemo, lazy, Suspense } from "react";
+import { useState, useEffect, useMemo, lazy, Suspense, type ComponentType } from "react";
 import {
   BrowserRouter as Router,
   Routes,
@@ -27,13 +27,48 @@ import {
   Link,
   useLocation,
 } from "react-router-dom";
-// Only the home page is part of the initial module graph; other routes load
-// on demand so they stay out of the first visit's module waterfall.
-const BashCommandsPage = lazy(() => import("./pages/commands.tsx"));
-const NotFound = lazy(() => import("./pages/404.tsx"));
-const AdminPage = lazy(() => import("./pages/admin.tsx"));
-const CatalogPage = lazy(() => import("./pages/catalog.tsx"));
-const MachinePage = lazy(() => import("./pages/machine.tsx"));
+
+function PageUnavailable() {
+  return (
+    <main className="grid min-h-screen place-items-center bg-slate-950 px-6 text-center text-white">
+      <div role="alert">
+        <h1 className="text-2xl font-bold">Couldn’t load this page</h1>
+        <p className="mt-2 text-white/65">Check your connection and try again.</p>
+        <div className="mt-6 flex items-center justify-center gap-5 text-sm font-semibold">
+          <button type="button" onClick={() => location.reload()} className="rounded-full border border-indigo-300/30 bg-indigo-500/20 px-5 py-2 text-indigo-100">
+            Retry
+          </button>
+          <a href="/" className="text-white/75">Back to dashboard</a>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+const entryPath = globalThis.location?.pathname;
+function lazyPage(load: () => Promise<{ default: ComponentType }>) {
+  return lazy(async () => {
+    const path = globalThis.location?.pathname;
+    try {
+      return await load();
+    } catch (error) {
+      if (!path) throw error;
+      // A deploy can retire a route chunk. A direct load never retries itself.
+      if (navigator.onLine && path !== entryPath && path === location.pathname) {
+        location.reload();
+        // Keep the current route visible until the replacement document arrives.
+        return new Promise<never>(() => {});
+      }
+      return { default: PageUnavailable };
+    }
+  });
+}
+
+const BashCommandsPage = lazyPage(() => import("./pages/commands.tsx"));
+const NotFound = lazyPage(() => import("./pages/404.tsx"));
+const AdminPage = lazyPage(() => import("./pages/admin.tsx"));
+const CatalogPage = lazyPage(() => import("./pages/catalog.tsx"));
+const MachinePage = lazyPage(() => import("./pages/machine.tsx"));
 
 type MachineFilter = number | "all" | "unassigned";
 type MachineTab = { key: MachineFilter; label: string };
@@ -245,12 +280,7 @@ function HomeServerLanding({
 
   return (
     <div className="relative min-h-screen w-full overflow-x-hidden bg-slate-950 text-white">
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0">
-        <div className="absolute -top-48 left-1/2 h-[36rem] w-[36rem] -translate-x-1/2 rounded-full bg-indigo-600/20 blur-[140px]" />
-        <div className="absolute -left-48 top-1/3 h-96 w-96 rounded-full bg-sky-500/10 blur-[120px]" />
-        <div className="absolute -right-32 bottom-0 h-96 w-96 rounded-full bg-fuchsia-600/10 blur-[140px]" />
-        <div className="absolute inset-0 opacity-[0.12] [background-image:radial-gradient(rgba(255,255,255,0.4)_1px,transparent_1px)] [background-size:32px_32px]" />
-      </div>
+      <div aria-hidden="true" className="dashboard-background pointer-events-none fixed inset-0" />
 
       <Link
         to="/admin"
@@ -262,7 +292,7 @@ function HomeServerLanding({
       </Link>
 
       <div className="relative mx-auto max-w-7xl px-4 py-14 sm:px-6 sm:py-16 lg:px-8">
-        <header className="mb-8 text-center animate-fade-in-down">
+        <header className="mb-8 text-center">
           <div className="inline-block max-w-full text-left">
             <h1 className="flex items-center gap-2 text-3xl font-extrabold leading-tight tracking-tight text-white drop-shadow-lg sm:gap-3 sm:text-5xl md:text-6xl">
               <img
@@ -285,7 +315,7 @@ function HomeServerLanding({
           )}
         </header>
 
-        <div className="mb-10 flex flex-col items-center gap-2 animate-fade-in md:gap-3">
+        <div className="mb-10 flex flex-col items-center gap-2 md:gap-3">
           {socialLinks.length > 0 && (
             <div className="flex flex-wrap items-center justify-center gap-1.5 md:gap-3">
               {socialLinks.map((link) => {
@@ -427,7 +457,7 @@ function HomeServerLanding({
 
       </div>
 
-      <footer className="mt-16 border-t border-white/10 bg-gray-950/55 py-6 text-white backdrop-blur-xl backdrop-saturate-150 animate-fade-in">
+      <footer className="mt-16 border-t border-white/10 bg-gray-950/55 py-6 text-white backdrop-blur-xl backdrop-saturate-150">
         <div className="container mx-auto flex flex-col items-center justify-between gap-4 px-6 md:flex-row">
           <div className="flex items-center space-x-4">
             {settings.email && (
@@ -462,19 +492,6 @@ function HomeServerLanding({
           </p>
         </div>
       </footer>
-
-      <style>{`
-        @keyframes fadeInDown {
-          from { opacity: 0; transform: translateY(-20px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
-        @keyframes fadeIn {
-          from { opacity: 0; }
-          to { opacity: 1; }
-        }
-        .animate-fade-in-down { animation: fadeInDown 0.6s ease both; }
-        .animate-fade-in { animation: fadeIn 0.9s ease 0.2s both; }
-      `}</style>
     </div>
   );
 }

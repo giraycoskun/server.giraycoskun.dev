@@ -26,3 +26,11 @@ html {
   width: 100%;
   min-height: 100vh;
 }
+
+.dashboard-background {
+  background:
+    radial-gradient(rgb(255 255 255 / 4.8%) 1px, transparent 1px) 0 0 / 32px 32px,
+    radial-gradient(circle 32rem at 50% 6rem, rgb(79 57 246 / 18%), rgb(79 57 246 / 10%) 50%, transparent),
+    radial-gradient(circle 25rem at 0 calc(33% + 12rem), rgb(0 166 244 / 7%), transparent),
+    radial-gradient(circle 27rem at right 4rem bottom 12rem, rgb(200 0 222 / 6%), transparent);
+}

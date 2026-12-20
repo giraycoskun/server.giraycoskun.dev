@@ -8,12 +8,10 @@
     <!--ssr-head-->
     <script id="early-dashboard-fetch">
       // Start the first dashboard fetch while the document parses, before the
-      // module graph loads; src/data/data.ts consumes it exactly once. Skipped
-      // on /admin, which reads its own endpoints, and on server-rendered
-      // pages, whose data is embedded by the server before this script runs.
+      // module graph loads. Only routes using useDashboard consume it.
       if (
         !document.getElementById("__SSR_DATA__") &&
-        !location.pathname.startsWith("/admin")
+        /^\/(?:catalog\/?|machine\/[^/]+\/?)?$/i.test(location.pathname)
       ) {
         window.__dashboardRequest = fetch("/api/dashboard", { credentials: "same-origin" });
       }

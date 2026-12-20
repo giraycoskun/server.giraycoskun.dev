@@ -10,12 +10,7 @@ export function SiteShell({
 }) {
   return (
     <div className="relative min-h-screen w-full overflow-x-hidden bg-slate-950 text-white">
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0">
-        <div className="absolute -top-48 left-1/2 h-[36rem] w-[36rem] -translate-x-1/2 rounded-full bg-indigo-600/20 blur-[140px]" />
-        <div className="absolute -left-48 top-1/3 h-96 w-96 rounded-full bg-sky-500/10 blur-[120px]" />
-        <div className="absolute -right-32 bottom-0 h-96 w-96 rounded-full bg-fuchsia-600/10 blur-[140px]" />
-        <div className="absolute inset-0 opacity-[0.12] [background-image:radial-gradient(rgba(255,255,255,0.4)_1px,transparent_1px)] [background-size:32px_32px]" />
-      </div>
+      <div aria-hidden="true" className="dashboard-background pointer-events-none fixed inset-0" />
 
       <div className="relative mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-12 lg:px-8">
         <nav className="flex flex-wrap items-center justify-between gap-3 font-mono text-[10px] uppercase tracking-[0.18em]">

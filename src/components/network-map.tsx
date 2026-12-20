@@ -370,7 +370,7 @@ export function NetworkMap({
   return (
     <section
       aria-label="Home network map"
-      className="relative overflow-hidden rounded-3xl border border-white/10 bg-slate-950/70 shadow-2xl shadow-black/50 backdrop-blur-xl"
+      className="relative overflow-hidden rounded-3xl border border-white/10 bg-slate-950/70 shadow-2xl shadow-black/50"
     >
       <div
         aria-hidden="true"
