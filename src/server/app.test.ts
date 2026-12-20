@@ -1062,6 +1062,42 @@ test("Uptime Kuma status-page monitors attach to visible entries and are cached"
   });
 });
 
+test("slow monitoring does not block the dashboard and fills the cache later", async (t) => {
+  let requests = 0;
+  const stub = createServer((req, res) => {
+    requests++;
+    if (req.url?.includes("/heartbeat/")) {
+      setTimeout(() => res.end('{"heartbeatList":{"1":[{"status":1}]}}'), 800);
+    } else {
+      res.end('{"publicGroupList":[{"monitorList":[{"id":1,"name":"Media"}]}]}');
+    }
+  });
+  stub.listen(0, "127.0.0.1");
+  await once(stub, "listening");
+  t.after(() => { stub.close(); });
+  const address = stub.address();
+  assert(address && typeof address !== "string");
+  const app = await instance(t);
+  const cookie = await app.login();
+  const { revision, config } = await app.read(cookie);
+  config.monitoring.uptimeKuma = {
+    enabled: true, url: `http://127.0.0.1:${address.port}`, slug: "slow",
+  };
+  config.services = [{
+    id: 1, title: "Media", description: "Media", icon: "server.svg",
+    visibility: "public", enabled: true, externalUrl: "https://media.example.test",
+  }];
+  const saved = await app.send("/api/admin/config", { revision, config }, cookie, "PUT");
+  assert.equal(saved.status, 200);
+  const first: DashboardData = await (await app.request("/api/dashboard")).json();
+  assert.equal(first.config.services[0].monitorStatus, undefined);
+  const preview = await app.request("/api/admin/monitoring", { headers: { Cookie: cookie } });
+  assert.equal((await preview.json()).monitors[0].state, "up");
+  const next: DashboardData = await (await app.request("/api/dashboard")).json();
+  assert.equal(next.config.services[0].monitorStatus?.state, "up");
+  assert.equal(requests, 2);
+});
+
 test("Uptime Kuma monitoring validates settings and hides statuses when upstream fails", async (t) => {
   const failing = createServer((_req, res) => {
     res.statusCode = 503;

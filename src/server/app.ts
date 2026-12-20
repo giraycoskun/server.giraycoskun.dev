@@ -3,6 +3,7 @@ import type { Request, Response, NextFunction } from "express";
 import compression from "compression";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { randomBytes } from "node:crypto";
 import { z, ZodError } from "zod";
@@ -393,9 +394,12 @@ export function createApp(
               : {}),
           };
         });
-    const monitors = await getUptimeKumaMonitors(
-      record.config.monitoring.uptimeKuma,
-    );
+    // Optional badges must not hold up SSR or the API for Kuma's full timeout.
+    // A slow request still fills the shared cache for the next dashboard load.
+    const monitors = await Promise.race([
+      getUptimeKumaMonitors(record.config.monitoring.uptimeKuma),
+      delay(200, [], { ref: false }),
+    ]);
     const services = attachMonitorStatuses(
       filter(record.config.services),
       monitors,
