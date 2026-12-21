@@ -353,8 +353,8 @@ export function NetworkMap({
           <span
             className={
               customLayout
-                ? "font-mono text-[8px] uppercase tracking-[0.14em] text-white/35"
-                : "font-mono text-[9px] uppercase tracking-[0.18em] text-white/35"
+                ? "whitespace-nowrap font-mono text-[8px] uppercase tracking-[0.14em] text-white/35"
+                : "whitespace-nowrap font-mono text-[9px] uppercase tracking-[0.18em] text-white/35"
             }
           >
             {machineKindLabel(machine.kind)}
@@ -593,7 +593,7 @@ export function NetworkMap({
             }
           >
             <span
-              className={`flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase text-sky-100 ${
+              className={`flex items-center gap-1.5 whitespace-nowrap font-mono text-[10px] font-bold uppercase text-sky-100 ${
                 customLayout ? "tracking-[0.18em]" : "tracking-[0.22em]"
               }`}
             >
@@ -733,7 +733,7 @@ export function NetworkMap({
                     >
                       {network.name}
                     </span>
-                    <span className="font-mono text-[8px] uppercase tracking-[0.14em] text-white/35">
+                    <span className="whitespace-nowrap font-mono text-[8px] uppercase tracking-[0.14em] text-white/35">
                       {networkKindLabel(network.kind)}
                     </span>
                   </div>
@@ -757,19 +757,23 @@ export function NetworkMap({
                 <span className={`flex h-7 w-7 items-center justify-center rounded-lg border ${MACHINE_TINTS[active.kind]}`}>
                   <MachineIcon kind={active.kind} className="h-3.5 w-3.5" />
                 </span>
-                <p className="text-sm font-semibold text-white">{active.name}</p>
+                <p className="min-w-0 max-w-full truncate text-sm font-semibold text-white">
+                  {active.name}
+                </p>
                 <span className="rounded border border-white/10 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-white/45">
                   {machineKindLabel(active.kind)}
                 </span>
-                <span className="inline-flex items-center gap-1 font-mono text-[9px] uppercase tracking-wider text-white/35">
-                  <span className={`h-1.5 w-1.5 rounded-full ${LINK_DOTS[activeLink]}`} />
-                  {NETWORK_LINK_LABELS[activeLink]} →{" "}
-                  {activeParent?.name ?? INTERNET_UPLINK_LABEL}
+                <span className="inline-flex min-w-0 max-w-full items-center gap-1 font-mono text-[9px] uppercase tracking-wider text-white/35">
+                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${LINK_DOTS[activeLink]}`} />
+                  <span className="min-w-0 truncate">
+                    {NETWORK_LINK_LABELS[activeLink]} →{" "}
+                    {activeParent?.name ?? INTERNET_UPLINK_LABEL}
+                  </span>
                 </span>
                 {activeNetworks.map((network) => (
                   <span
                     key={network.id}
-                    className="rounded border border-cyan-300/20 bg-cyan-400/5 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-cyan-100/60"
+                    className="max-w-full min-w-0 truncate rounded border border-cyan-300/20 bg-cyan-400/5 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-cyan-100/60"
                   >
                     {network.name}
                   </span>
@@ -792,14 +796,14 @@ export function NetworkMap({
                 {active.services.slice(0, 4).map((service) => (
                   <span
                     key={service.id}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 text-xs text-white/60"
+                    className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 text-xs text-white/60"
                   >
                     <CatalogIcon
                       icon={service.icon}
                       fallback="service-icon.svg"
-                      className="h-4 w-4 rounded bg-white/90 object-contain p-0.5"
+                      className="h-4 w-4 shrink-0 rounded bg-white/90 object-contain p-0.5"
                     />
-                    {service.title}
+                    <span className="min-w-0 truncate">{service.title}</span>
                   </span>
                 ))}
                 {active.services.length > 4 && (
@@ -824,7 +828,7 @@ export function NetworkMap({
                     className="h-4 w-4"
                   />
                 </span>
-                <p className="text-sm font-semibold text-white">
+                <p className="min-w-0 max-w-full truncate text-sm font-semibold text-white">
                   {hoveredNetwork.name}
                 </p>
                 <span className="rounded border border-white/10 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-white/45">
@@ -842,13 +846,13 @@ export function NetworkMap({
                 {hoveredNetworkMachines.map((machine) => (
                   <span
                     key={machine.id}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-cyan-300/20 bg-cyan-400/5 px-2.5 py-1 text-xs text-white/75"
+                    className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-cyan-300/20 bg-cyan-400/5 px-2.5 py-1 text-xs text-white/75"
                   >
                     <MachineIcon
                       kind={machine.kind}
-                      className="h-3.5 w-3.5"
+                      className="h-3.5 w-3.5 shrink-0"
                     />
-                    {machine.name}
+                    <span className="min-w-0 truncate">{machine.name}</span>
                   </span>
                 ))}
               </div>
