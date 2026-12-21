@@ -215,13 +215,14 @@ function HomeServerLanding({
     () => [...remoteServices, ...localServices],
     [remoteServices, localServices],
   );
-  const machineServices: NetworkMachine[] = useMemo(
+  const topologyMachines: NetworkMachine[] = useMemo(
     () =>
       machines.map((machine) => ({
         ...machine,
         services: services.filter((service) => service.machineId === machine.id),
+        projects: projects.filter((project) => project.machineId === machine.id),
       })),
-    [machines, services],
+    [machines, services, projects],
   );
 
   // Service and project tabs are the machines hosting those entries.
@@ -398,13 +399,11 @@ function HomeServerLanding({
         </div>
 
         <NetworkMap
-          machines={machineServices}
+          machines={topologyMachines}
           networks={networks}
           unassigned={
-            services.filter(
-              (service) =>
-                !service.machineId ||
-                !machines.some((machine) => machine.id === service.machineId),
+            [...services, ...projects].filter((entry) =>
+              isUnassignedEntry(entry, machines),
             ).length
           }
         />

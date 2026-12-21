@@ -20,7 +20,10 @@ import { MachineIcon } from "./machine-icon.tsx";
 import { NetworkKindIcon } from "./network-icon.tsx";
 import { MACHINE_RINGS, MACHINE_TINTS } from "./machine-visuals.ts";
 
-export type NetworkMachine = Machine & { services: CatalogEntry[] };
+export type NetworkMachine = Machine & {
+  services: CatalogEntry[];
+  projects: CatalogEntry[];
+};
 type Point = { x: number; y: number };
 type LinkPath = { id: number; fromId?: number; kind: NetworkLinkKind; d: string };
 type NetworkLinkPath = {
@@ -80,6 +83,27 @@ function connectorPath(from: Point, to: Point) {
 
 function linePath(from: Point, to: Point) {
   return `M ${from.x.toFixed(1)} ${from.y.toFixed(1)} L ${to.x.toFixed(1)} ${to.y.toFixed(1)}`;
+}
+
+function HostedEntryChip({
+  entry,
+  kind,
+}: {
+  entry: CatalogEntry;
+  kind: "service" | "project";
+}) {
+  return (
+    <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-cyan-300/20 bg-cyan-400/5 px-2.5 py-1 text-xs text-white/75">
+      <CatalogIcon
+        icon={entry.icon}
+        fallback={
+          kind === "project" ? "/default-project.svg" : "/service-icon.svg"
+        }
+        className="h-4 w-4 shrink-0 rounded bg-white/90 object-contain p-0.5"
+      />
+      <span className="min-w-0 truncate">{entry.title}</span>
+    </span>
+  );
 }
 
 export function NetworkMap({
@@ -149,9 +173,15 @@ export function NetworkMap({
   const activeNetworks = active?.networkIds?.length
     ? networks.filter((network) => active.networkIds.includes(network.id))
     : [];
+  const activeServices = active?.services ?? [];
+  const activeProjects = active?.projects ?? [];
   const activeLink = active?.link ?? "lan";
   const serviceCount = machines.reduce(
     (total, machine) => total + machine.services.length,
+    0,
+  );
+  const projectCount = machines.reduce(
+    (total, machine) => total + machine.projects.length,
     0,
   );
   const usedLinkKinds = NETWORK_LINK_KINDS.filter((kind) =>
@@ -340,7 +370,7 @@ export function NetworkMap({
                   : "-right-1 -top-1 h-5 min-w-5 text-[9px]"
               }`}
             >
-              {machine.services.length}
+              {machine.services.length + machine.projects.length}
             </span>
           </span>
           <span
@@ -408,6 +438,9 @@ export function NetworkMap({
             </span>
             <span className="rounded-md border border-white/10 bg-white/[0.03] px-2.5 py-1 text-white/50">
               <b className="text-white">{serviceCount}</b> services
+            </span>
+            <span className="rounded-md border border-cyan-400/20 bg-cyan-400/5 px-2.5 py-1 text-cyan-100/60">
+              <b className="text-white">{projectCount}</b> projects
             </span>
             {hasNetworks && (
               <span className="rounded-md border border-cyan-400/20 bg-cyan-400/5 px-2.5 py-1 text-cyan-100/60">
@@ -779,7 +812,7 @@ export function NetworkMap({
                   </span>
                 ))}
                 <span className="ml-auto font-mono text-[10px] text-white/40">
-                  {active.services.length} SVC
+                  {activeServices.length} SVC · {activeProjects.length} PRJ
                 </span>
               </div>
               {active.description && (
@@ -787,30 +820,47 @@ export function NetworkMap({
                   {active.description}
                 </p>
               )}
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {active.services.length === 0 && (
-                  <span className="text-xs text-white/35">
-                    No services attached to this node.
-                  </span>
-                )}
-                {active.services.slice(0, 4).map((service) => (
-                  <span
-                    key={service.id}
-                    className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 text-xs text-white/60"
-                  >
-                    <CatalogIcon
-                      icon={service.icon}
-                      fallback="service-icon.svg"
-                      className="h-4 w-4 shrink-0 rounded bg-white/90 object-contain p-0.5"
-                    />
-                    <span className="min-w-0 truncate">{service.title}</span>
-                  </span>
-                ))}
-                {active.services.length > 4 && (
-                  <span className="inline-flex items-center rounded-full border border-white/10 px-2.5 py-1 text-xs text-white/40">
-                    +{active.services.length - 4}
-                  </span>
-                )}
+              <div className="mt-2 grid gap-x-5 gap-y-2.5 sm:grid-cols-2">
+                <div>
+                  <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-white/25">
+                    Hosted services
+                  </p>
+                  {activeServices.length ? (
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {activeServices.map((service) => (
+                        <HostedEntryChip
+                          key={service.id}
+                          entry={service}
+                          kind="service"
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="mt-1.5 text-xs text-white/35">
+                      No services attached.
+                    </p>
+                  )}
+                </div>
+                <div>
+                  <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-white/25">
+                    Hosted projects
+                  </p>
+                  {activeProjects.length ? (
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {activeProjects.map((project) => (
+                        <HostedEntryChip
+                          key={project.id}
+                          entry={project}
+                          kind="project"
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="mt-1.5 text-xs text-white/35">
+                      No projects attached.
+                    </p>
+                  )}
+                </div>
               </div>
               <p className="mt-2 font-mono text-[9px] uppercase tracking-[0.16em] text-white/25">
                 Click the node to open its machine page

@@ -6,7 +6,7 @@ A dashboard for the home network, deployed on a single VPS at **[vps.giraycoskun
 
 ## What it does
 
-- The landing page shows a responsive LAN map: internet above an unnamed gateway core, with every machine orbiting that center. Hovering a node highlights it and previews what it hosts; clicking a node opens that machine's page.
+- The landing page shows a responsive LAN map: internet above an unnamed gateway core, with every machine orbiting that center. Hovering a network highlights and lists its connected machines; hovering a machine previews all of its hosted services and projects. Clicking a node opens that machine's page.
 - **`/machine/:id`** shows a machine's hosted services and projects, its link type and uplink, and links to open each entry. **`/catalog`** lists all services and projects grouped by machine.
 - **Admin → Machines** adds, removes, and reorders machines, attaches services and projects, and sets each machine's uplink. Each machine has a kind (server, desktop, laptop, NAS, gateway, cloud, and so on; **Cloud** covers managed deployment environments such as Vercel and Cloudflare Pages), an optional description, and an optional LAN IP or hostname for `{host}` substitution in hosted local URLs.
 - Machines can connect directly to **Internet (WAN)** or use another machine as their uplink, with a link type of LAN, Eth, Wi-Fi, Tailscale, WireGuard, or Tunnel. This models intermediate gateways and remote links on the map.
