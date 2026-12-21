@@ -246,23 +246,90 @@ The portal is declared for the Vite service. Preview proxies `/` to the Express 
 
 ## Releases
 
-Cut a release from **main** with the **Release** GitHub Actions workflow
-(`workflow_dispatch`). Choose a `patch`, `minor`, or `major` bump, or provide an
-exact `MAJOR.MINOR.PATCH` version (an optional leading `v` is accepted). The
-workflow:
+Releases are cut manually from `main` with the **Release** GitHub Actions
+workflow (`.github/workflows/release.yml`). Pushing to `main` or merging a pull
+request does not bump the version or create a release.
 
-1. Rejects an invalid version, a version not greater than the current package version, or an existing release tag.
-2. Updates `package.json`; the footer reads this version automatically.
-3. Runs lint, tests, and the production build.
-4. Commits `chore(release): vX.Y.Z`, creates an annotated tag, and pushes the commit and tag atomically to `main`.
-5. Creates a GitHub Release with generated release notes.
-6. Fast-forwards `dev` to the release commit when `dev` has not diverged.
+### Run a release
 
-The workflow uses the built-in GitHub token by default and runs the same checks
-before pushing. Add an optional `RELEASE_TOKEN` repository secret (a fine-grained
-PAT with Contents read/write access) if you also want the release push to
-trigger the normal CI workflow. The workflow refuses to run from any branch
-other than `main`.
+1. Open **Actions → Release → Run workflow** on GitHub and select the `main`
+   branch.
+2. Choose the version bump with `bump`:
+   - `patch` for backward-compatible fixes (`2.1.0` → `2.1.1`).
+   - `minor` for backward-compatible features (`2.1.0` → `2.2.0`).
+   - `major` for breaking changes (`2.1.0` → `3.0.0`).
+3. Optionally enter an exact `version` such as `2.3.0` or `v2.3.0`. An exact
+   version overrides `bump` and must be greater than the current `package.json`
+   version.
+4. Select **Run workflow** and wait for the job to complete.
+
+The same inputs can be dispatched from the GitHub CLI:
+
+```bash
+gh workflow run release.yml --ref main -f bump=minor
+gh workflow run release.yml --ref main -f version=2.3.0
+```
+
+Versions use `MAJOR.MINOR.PATCH`. The workflow rejects an invalid version, a
+version not greater than the current `package.json` version, or a `vX.Y.Z` tag
+that already exists. The `main` branch is required; dispatches from any other
+branch fail.
+
+### What the workflow does
+
+1. Updates `package.json`; the footer version updates automatically from that
+   file.
+2. Runs `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm test`, and
+   `pnpm build`. Validation or check failures stop the release before anything
+   is committed or tagged.
+3. Commits `package.json` as `chore(release): vX.Y.Z`, creates an annotated tag
+   `vX.Y.Z`, and pushes the commit and tag atomically to `main`.
+4. Creates a GitHub Release at `vX.Y.Z` with generated release notes.
+5. Fast-forwards `dev` to the release commit when `dev` has not diverged. If
+   `dev` has new commits, it is left unchanged and the workflow logs a notice.
+6. Writes a summary with the GitHub Release link.
+
+Concurrent release runs are serialized by the workflow's `release-main`
+concurrency group.
+
+### Permissions and CI
+
+The workflow requests `contents: write` so it can push the release commit and
+tag and create the GitHub Release. It uses the built-in GitHub token by default.
+
+Pushes made with the built-in token do not trigger other GitHub Actions
+workflows, so the release workflow runs the same lint, test, and build checks
+itself. To also trigger the normal `ci.yml` workflow on the release commit, add
+a repository secret named `RELEASE_TOKEN` containing a fine-grained personal
+access token with **Contents: Read and write** access. The workflow uses
+`RELEASE_TOKEN` for checkout, push, and GitHub Release creation when present and
+falls back to the built-in token otherwise.
+
+### Verify and recover
+
+After the workflow finishes:
+
+1. Check the summary link and the Releases page, or run
+   `gh release view vX.Y.Z`.
+2. Confirm `main` and `dev` point at the release commit:
+   `git ls-remote origin refs/heads/main refs/heads/dev`.
+3. Production deploys from `main` through Komodo. After the deployment
+   finishes, verify `https://vps.giraycoskun.dev/api/health` returns
+   `{"status":"ok"}` and the live footer shows the new version.
+
+If GitHub Release creation or the `dev` sync fails after the atomic push, the
+release commit and tag are already on `main`. Recover without re-tagging:
+
+```bash
+gh release create vX.Y.Z --verify-tag --title "vX.Y.Z" --generate-notes
+git fetch origin
+git push origin origin/main:refs/heads/dev
+```
+
+The `dev` push only succeeds when it is a fast-forward; otherwise merge `main`
+into `dev` through the normal branch workflow. Never move, overwrite, delete,
+or reuse a published release tag. To correct a bad release, revert the change on
+`main` and cut a new patch version through the workflow.
 
 ## VPS deployment
 
