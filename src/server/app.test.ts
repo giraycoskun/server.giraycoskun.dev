@@ -326,6 +326,7 @@ test("the LAN version matches the anonymous LAN view and the admin version keeps
       icon: "server.svg",
       enabled: true,
       visibility: "public",
+      tags: ["Web", "API"],
       localUrl: "http://192.168.1.10:2",
       externalUrl: "https://public.example.test",
       sourceUrl: "https://source.example.test",
@@ -338,6 +339,7 @@ test("the LAN version matches the anonymous LAN view and the admin version keeps
       icon: "server.svg",
       enabled: true,
       visibility: "summary",
+      tags: ["iOS"],
       localUrl: "http://192.168.1.10:3",
       externalUrl: "https://summary.example.test",
       sourceUrl: "https://summary-source.example.test",
@@ -372,10 +374,12 @@ test("the LAN version matches the anonymous LAN view and the admin version keeps
   assert.equal(byId.get(2)?.externalUrl, "https://public.example.test");
   assert.equal(byId.get(2)?.sourceUrl, "https://source.example.test");
   assert.equal(byId.get(2)?.docsUrl, "https://docs.example.test");
+  assert.deepEqual(byId.get(2)?.tags, ["Web", "API"]);
   assert.equal(byId.get(3)?.localUrl, undefined);
   assert.equal(byId.get(3)?.externalUrl, undefined);
   assert.equal(byId.get(3)?.sourceUrl, undefined);
   assert.equal(byId.get(3)?.docsUrl, undefined);
+  assert.deepEqual(byId.get(3)?.tags, ["iOS"]);
   assert.deepEqual(byId.get(3)?.monitorStatus, {
     state: "up",
     monitor: "Summary",
@@ -389,6 +393,7 @@ test("the LAN version matches the anonymous LAN view and the admin version keeps
   });
   assert.deepEqual(remote.map((entry) => entry.id), [2, 3]);
   assert.equal(remote[0].localUrl, undefined);
+  assert.deepEqual(remote[0].tags, ["Web", "API"]);
 
   const admin = filterDashboardEntries(entries, {
     admin: true,
@@ -397,6 +402,79 @@ test("the LAN version matches the anonymous LAN view and the admin version keeps
   assert.deepEqual(admin.map((entry) => entry.id), [1, 2, 3, 4]);
   assert.equal(admin[0].localUrl, "http://192.168.1.10:1");
   assert.equal(admin[0].port, 1234);
+});
+
+test("project tags are validated and published with visible projects", async (t) => {
+  const app = await instance(t);
+  const cookie = await app.login();
+  const record = await app.read(cookie);
+  record.config.projects = [
+    {
+      id: 1,
+      title: "Tally",
+      description: "Habit tracker",
+      category: "Swift",
+      tags: ["iOS", "Swift"],
+      icon: "default-project.svg",
+      visibility: "public",
+      enabled: true,
+      externalUrl: "https://tally.example.test",
+    },
+    {
+      id: 2,
+      title: "Private Project",
+      description: "Internal only",
+      tags: ["Internal"],
+      icon: "default-project.svg",
+      visibility: "private",
+      enabled: true,
+    },
+  ];
+  assert.equal(
+    (
+      await app.send(
+        "/api/admin/config",
+        { revision: record.revision, config: record.config },
+        cookie,
+        "PUT",
+      )
+    ).status,
+    200,
+  );
+  const anonymous: DashboardData = await (
+    await app.request("/api/dashboard")
+  ).json();
+  assert.deepEqual(anonymous.config.projects.map((item) => item.id), [1]);
+  assert.deepEqual(anonymous.config.projects[0].tags, ["iOS", "Swift"]);
+  assert.doesNotMatch(JSON.stringify(anonymous), /Private Project|Internal/);
+  const signedIn: DashboardData = await (
+    await app.request("/api/dashboard", { headers: { Cookie: cookie } })
+  ).json();
+  assert.deepEqual(
+    signedIn.config.projects.map((item) => item.tags),
+    [["iOS", "Swift"], ["Internal"]],
+  );
+  for (const tags of [
+    ["Web", "web"],
+    [""],
+    ["x".repeat(25)],
+    Array.from({ length: 13 }, (_, index) => `tag-${index}`),
+  ]) {
+    const invalid = structuredClone(record.config);
+    invalid.projects = [{ ...invalid.projects[0], tags }];
+    assert.equal(
+      (
+        await app.send(
+          "/api/admin/config",
+          { revision: 2, config: invalid },
+          cookie,
+          "PUT",
+        )
+      ).status,
+      400,
+      JSON.stringify(tags),
+    );
+  }
 });
 
 test("writes require authentication and exact origin; logout and password reset revoke sessions", async (t) => {
@@ -1322,6 +1400,11 @@ test("legacy preview preserves both ID namespaces; import and export never inclu
   );
   assert.equal(preview.config.links.length, 4);
   assert.equal(preview.config.links[2].url, "/cv-18-11-2025.pdf");
+  assert.deepEqual(
+    preview.config.projects.find((item: CatalogEntry) => item.title === "Tally")
+      ?.tags,
+    ["iOS", "Swift"],
+  );
   assert.deepEqual(await app.read(cookie), original);
   assert.equal(
     (
@@ -1815,6 +1898,19 @@ test("the real SSR entry renders the landing page with the supplied year", () =>
       externalUrl: "https://app.example.test",
     },
   ];
+  config.projects = [
+    {
+      id: 1,
+      title: "Tally",
+      description: "Habit tracker",
+      icon: "default-project.svg",
+      enabled: true,
+      visibility: "public",
+      machineId: 1,
+      externalUrl: "https://tally.example.test",
+      tags: ["iOS", "Swift"],
+    },
+  ];
   const data: DashboardData = {
     instanceId: "ssr-test",
     revision: 1,
@@ -1832,6 +1928,8 @@ test("the real SSR entry renders the landing page with the supplied year", () =>
   );
   assert.match(markup, /Hover a node to scan it/);
   assert.match(markup, /Local App/);
+  assert.match(markup, />iOS</);
+  assert.match(markup, />Swift</);
   assert.match(markup, /http:\/\/192\.168\.1\.20:8080/);
   // Machine hosts resolve local links without being displayed as labels.
   assert.doesNotMatch(markup.replace(/<[^>]*>/g, " "), /192\.168\.1\.20/);

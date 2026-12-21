@@ -64,6 +64,18 @@ export function EntryCard({
         )}
       </div>
       <p className="mb-4 text-sm leading-relaxed text-white/75">{entry.description}</p>
+      {entry.tags && entry.tags.length > 0 && (
+        <div className="mb-4 flex flex-wrap gap-1.5">
+          {entry.tags.map((tag) => (
+            <span
+              key={tag}
+              className="inline-flex items-center rounded-full border border-cyan-300/25 bg-cyan-400/10 px-2.5 py-1 text-xs font-medium leading-none text-cyan-100/85"
+            >
+              {tag}
+            </span>
+          ))}
+        </div>
+      )}
       <div className="mt-auto">
         <AccessLinks kind={kind} localUrl={entry.localUrl} externalUrl={entry.externalUrl} />
         <div className="mt-3 flex flex-wrap items-center gap-2">

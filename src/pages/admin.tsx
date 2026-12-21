@@ -84,6 +84,21 @@ type MonitoringPreview = {
   projects: MonitoringPreviewEntry[];
 };
 
+const PROJECT_TAG_SUGGESTIONS = [
+  "iOS",
+  "Web",
+  "API",
+  "Android",
+  "Mobile",
+  "Desktop",
+  "Frontend",
+  "Backend",
+  "AI",
+  "Automation",
+  "VPS",
+  "Homelab",
+];
+
 function Field({
   label,
   children,
@@ -241,6 +256,107 @@ function CategoryManager({
         </button>
       </div>
     </section>
+  );
+}
+
+function ProjectTagsField({
+  tags,
+  suggestions,
+  onChange,
+}: {
+  tags: string[];
+  suggestions: string[];
+  onChange: (tags: string[]) => void;
+}) {
+  const [draft, setDraft] = useState("");
+  const add = (raw: string) => {
+    const candidates = raw
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (!candidates.length) return;
+    const next = [...tags];
+    for (const candidate of candidates) {
+      const tag = candidate.slice(0, 24);
+      if (next.length >= 12) break;
+      if (next.some((item) => item.toLowerCase() === tag.toLowerCase())) continue;
+      next.push(tag);
+    }
+    if (next.length !== tags.length) onChange(next);
+    setDraft("");
+  };
+  const available = suggestions.filter(
+    (suggestion) =>
+      !tags.some((tag) => tag.toLowerCase() === suggestion.toLowerCase()),
+  );
+  return (
+    <div className="admin-field">
+      <span>Tags</span>
+      <div className="admin-tag-editor">
+        {tags.length > 0 && (
+          <div className="admin-category-list" aria-label="Project tags">
+            {tags.map((tag) => (
+              <span className="admin-category" key={tag}>
+                {tag}
+                <button
+                  type="button"
+                  aria-label={`Remove tag ${tag}`}
+                  onClick={() => onChange(tags.filter((item) => item !== tag))}
+                >
+                  <X size={14} />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+        <div className="admin-category-add">
+          <input
+            value={draft}
+            maxLength={24}
+            disabled={tags.length >= 12}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === ",") {
+                event.preventDefault();
+                add(draft);
+              } else if (event.key === "Backspace" && !draft && tags.length) {
+                onChange(tags.slice(0, -1));
+              }
+            }}
+            onBlur={() => {
+              if (draft.trim()) add(draft);
+            }}
+            placeholder={tags.length >= 12 ? "Maximum 12 tags" : "Add a tag"}
+            aria-label="Add project tag"
+          />
+          <button
+            type="button"
+            onClick={() => add(draft)}
+            disabled={!draft.trim() || tags.length >= 12}
+          >
+            <Plus size={14} /> Add tag
+          </button>
+        </div>
+        {available.length > 0 && tags.length < 12 && (
+          <div className="admin-tag-suggestions" aria-label="Tag suggestions">
+            <span>Suggestions</span>
+            {available.map((suggestion) => (
+              <button
+                key={suggestion}
+                type="button"
+                onClick={() => add(suggestion)}
+              >
+                {suggestion}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <small>
+        Technology stack or category labels, for example iOS, Web, or API.
+        Press Enter or comma to add up to 12 tags.
+      </small>
+    </div>
   );
 }
 
@@ -1210,6 +1326,17 @@ function EntryEditor({
   const [selected, setSelected] = useState<number>();
   const [search, setSearch] = useState("");
   const entry = entries.find((item) => item.id === selected);
+  const tagSuggestions = [
+    ...new Map(
+      [
+        ...entries.flatMap((item) => [
+          ...(item.tags ?? []),
+          ...(item.category ? [item.category] : []),
+        ]),
+        ...PROJECT_TAG_SUGGESTIONS,
+      ].map((tag) => [tag.toLowerCase(), tag] as const),
+    ).values(),
+  ];
   const update = (patch: Partial<CatalogEntry>) =>
     onChange(
       entries.map((item) =>
@@ -1261,7 +1388,7 @@ function EntryEditor({
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Name, description, category, or port"
+          placeholder="Name, description, category, tags, or port"
         />
       </Field>
       <div className="admin-catalog">
@@ -1274,13 +1401,13 @@ function EntryEditor({
           )}
           {entries.length > 0 &&
             !entries.some((item) =>
-              `${item.title} ${item.description} ${item.category} ${item.port}`
+              `${item.title} ${item.description} ${item.category} ${(item.tags ?? []).join(" ")} ${item.port}`
                 .toLowerCase()
                 .includes(search.toLowerCase()),
             ) && <p className="admin-empty">No matching entries.</p>}
           {entries.map(
             (item, index) =>
-              `${item.title} ${item.description} ${item.category} ${item.port}`
+              `${item.title} ${item.description} ${item.category} ${(item.tags ?? []).join(" ")} ${item.port}`
                 .toLowerCase()
                 .includes(search.toLowerCase()) && (
                 <div
@@ -1380,6 +1507,16 @@ function EntryEditor({
                 />
               </Field>
             </div>
+            {kind === "project" && (
+              <ProjectTagsField
+                key={entry.id}
+                tags={entry.tags ?? []}
+                suggestions={tagSuggestions}
+                onChange={(tags) =>
+                  update({ tags: tags.length ? tags : undefined })
+                }
+              />
+            )}
             <Field
               label="Machine"
               hint={`Hosts this ${kind} on a machine page and groups it under that machine. Unassigned ${kind}s stay in the catalog only.`}

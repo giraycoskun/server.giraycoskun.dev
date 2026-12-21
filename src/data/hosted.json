@@ -206,7 +206,11 @@
       "category": "VPS",
       "icon": "project-icon.svg",
       "visibility": "public",
-      "externalUrl": "https://hubblarr.vps.giraycoskun.dev/"
+      "externalUrl": "https://hubblarr.vps.giraycoskun.dev/",
+      "tags": [
+        "Web",
+        "VPS"
+      ]
     },
     {
       "id": 2,
@@ -215,7 +219,11 @@
       "category": "VPS",
       "icon": "project-icon.svg",
       "visibility": "public",
-      "externalUrl": "https://swipeboxd.vps.giraycoskun.dev/"
+      "externalUrl": "https://swipeboxd.vps.giraycoskun.dev/",
+      "tags": [
+        "Web",
+        "VPS"
+      ]
     },
     {
       "id": 3,
@@ -224,7 +232,12 @@
       "category": "VPS",
       "icon": "project-icon.svg",
       "visibility": "public",
-      "externalUrl": "https://vps.giraycoskun.dev/"
+      "externalUrl": "https://vps.giraycoskun.dev/",
+      "tags": [
+        "Web",
+        "API",
+        "VPS"
+      ]
     },
     {
       "id": 4,
@@ -233,7 +246,12 @@
       "category": "Homelab",
       "icon": "fastapi.png",
       "visibility": "private",
-      "externalUrl": "https://webhook.giraycoskun.dev/"
+      "externalUrl": "https://webhook.giraycoskun.dev/",
+      "tags": [
+        "API",
+        "Homelab",
+        "Automation"
+      ]
     }
   ]
 }

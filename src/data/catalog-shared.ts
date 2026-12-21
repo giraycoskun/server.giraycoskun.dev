@@ -150,6 +150,7 @@ export type CatalogEntry = {
   title: string;
   description?: string;
   category?: string;
+  tags?: string[];
   machineId?: number;
   icon: string;
   port?: number;
@@ -224,6 +225,7 @@ export function filterDashboardEntries(
         description: entry.description,
         icon: entry.icon,
         category: entry.category,
+        tags: entry.tags,
         machineId: entry.machineId,
         visibility: entry.visibility,
         enabled: true,

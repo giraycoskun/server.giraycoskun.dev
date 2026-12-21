@@ -126,6 +126,14 @@ export const entrySchema = z.object({
   title: text(120).min(1),
   description: text(1000).optional(),
   category: text(40).optional(),
+  tags: z
+    .array(text(24).min(1))
+    .max(12)
+    .refine(
+      (items) => new Set(items.map((item) => item.toLowerCase())).size === items.length,
+      "Tags must be unique.",
+    )
+    .optional(),
   machineId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
   icon,
   port: z.number().int().min(1).max(65535).optional(),
