@@ -7,7 +7,7 @@ import {
   Settings,
 } from "lucide-react";
 import { getAppData, useDashboard, useEmbeddedDashboard } from "./data/data.ts";
-import { iconUrl } from "./data/catalog-shared.ts";
+import { iconUrl, filterDashboardEntries } from "./data/catalog-shared.ts";
 import type {
   CatalogEntry,
   ClientLocation,
@@ -189,9 +189,24 @@ function HomeServerLanding({
   const seedLocation = initialLocation ?? embedded?.location;
   const year = initialYear ?? embedded?.year ?? new Date().getFullYear();
   const { data, error, reload } = useDashboard(seedData);
+  const [showLanVersion, setShowLanVersion] = useState(false);
+  const viewConfig = useMemo(() => {
+    if (!data?.authenticated || !showLanVersion) return data?.config;
+    return {
+      ...data.config,
+      services: filterDashboardEntries(data.config.services, {
+        admin: false,
+        viewerOnLocalNetwork: true,
+      }),
+      projects: filterDashboardEntries(data.config.projects, {
+        admin: false,
+        viewerOnLocalNetwork: true,
+      }),
+    };
+  }, [data, showLanVersion]);
   const { machines, networks, projects, remoteServices, localServices } = useMemo(
-    () => getAppData(data?.config, seedLocation),
-    [data, seedLocation],
+    () => getAppData(viewConfig, seedLocation),
+    [viewConfig, seedLocation],
   );
   const [machineFilter, setMachineFilter] = useState<MachineFilter>("all");
   const [projectFilter, setProjectFilter] = useState<MachineFilter>("all");
@@ -283,16 +298,36 @@ function HomeServerLanding({
     <div className="relative min-h-screen w-full overflow-x-hidden bg-slate-950 text-white">
       <div aria-hidden="true" className="dashboard-background pointer-events-none fixed inset-0" />
 
-      <Link
-        to="/admin"
-        aria-label={data.authenticated ? "Admin board" : "Admin sign in"}
-        title={data.authenticated ? "Admin board" : "Admin sign in"}
-        className="fixed right-4 top-4 z-50 flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-white/10 text-white/70 backdrop-blur-sm transition hover:bg-white/25 hover:text-white focus:outline-none focus:ring-2 focus:ring-white/30"
-      >
-        {data.authenticated ? <Settings size={18} /> : <LogIn size={18} />}
-      </Link>
+      <div className="fixed right-4 top-4 z-50 flex items-center gap-2">
+        {data.authenticated && (
+          <label
+            title="Show the LAN version instead of the admin version"
+            className={`flex h-10 cursor-pointer select-none items-center gap-2 rounded-full border px-3.5 font-mono text-[10px] font-semibold uppercase tracking-[0.16em] backdrop-blur-sm transition focus-within:ring-2 focus-within:ring-white/30 ${
+              showLanVersion
+                ? "border-cyan-300/40 bg-cyan-400/15 text-cyan-50"
+                : "border-white/10 bg-white/10 text-white/70 hover:bg-white/15 hover:text-white"
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={showLanVersion}
+              onChange={(event) => setShowLanVersion(event.target.checked)}
+              className="h-4 w-4 cursor-pointer accent-cyan-400"
+            />
+            LAN version
+          </label>
+        )}
+        <Link
+          to="/admin"
+          aria-label={data.authenticated ? "Admin board" : "Admin sign in"}
+          title={data.authenticated ? "Admin board" : "Admin sign in"}
+          className="flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-white/10 text-white/70 backdrop-blur-sm transition hover:bg-white/25 hover:text-white focus:outline-none focus:ring-2 focus:ring-white/30"
+        >
+          {data.authenticated ? <Settings size={18} /> : <LogIn size={18} />}
+        </Link>
+      </div>
 
-      <div className="relative mx-auto max-w-7xl px-4 py-14 sm:px-6 sm:py-16 lg:px-8">
+      <div className={`relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 ${data.authenticated ? "pb-14 pt-24 sm:py-16" : "py-14 sm:py-16"}`}>
         <header className="mb-8 text-center">
           <div className="inline-block max-w-full text-left">
             <h1 className="flex items-center gap-2 text-3xl font-extrabold leading-tight tracking-tight text-white drop-shadow-lg sm:gap-3 sm:text-5xl md:text-6xl">

@@ -18,6 +18,7 @@ A dashboard for the home network, deployed on a single VPS at **[vps.giraycoskun
 - Social, CV, and website links sit above the network map on the first row, with Bash Commands and All services & projects on the second row. On phones the pills use shorter labels so both rows stay intact.
 - Settings, machines, services, projects, links, branding, and credentials live in one SQLite database on the VPS. Nothing is baked into the build.
 - Private entries require an administrator session, including on LAN and Tailscale. The full machine and network topology is public, so anonymous visitors get the same map view.
+- Signed-in administrators get a **LAN version** checkbox on the dashboard to switch between the admin view and the view anonymous LAN/Tailscale visitors receive (private entries hidden, local links kept, and summary links removed).
 - **Admin → Monitoring** optionally reads monitor states from a public Uptime Kuma status page and shows Up, Down, Pending, or Maintenance badges on service and project cards. Monitors match entries by URL or case-insensitive name, and the server caches the status page for 30 seconds. Pasting a full `/status/<slug>` page URL fills the base URL and slug automatically, and the Monitoring tab previews each service and project with its monitoring label.
 - Production runs through the Komodo stack (`compose.komodo.yaml`) behind Traefik; a standalone two-container Compose stack (`compose.yaml`) remains available for manual deployments.
 

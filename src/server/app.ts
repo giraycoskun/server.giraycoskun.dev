@@ -15,7 +15,7 @@ import {
   configMachines,
   configNetworks,
 } from "../data/catalog.ts";
-import { iconUrl } from "../data/catalog-shared.ts";
+import { iconUrl, filterDashboardEntries } from "../data/catalog-shared.ts";
 import type { ClientLocation } from "../data/catalog-shared.ts";
 import type {
   DashboardConfig,
@@ -364,45 +364,9 @@ export function createApp(
     const record = store.read();
     recordTiming(res, "config", readStart);
     const admin = authenticated(req);
-    // Services that only have a local address exist for LAN/Tailscale
-    // viewers and signed-in admins; the public internet sees nothing of them.
-    const localOnly = (entry: CatalogEntry) => Boolean(entry.localUrl) && !entry.externalUrl;
     const viewerOnLocalNetwork = isLocalNetwork(req.ip);
     const filter = (entries: CatalogEntry[]) =>
-      entries
-        .filter(
-          (entry) =>
-            entry.enabled &&
-            (admin ||
-              (entry.visibility !== "private" &&
-                !(localOnly(entry) && !viewerOnLocalNetwork))),
-        )
-        .map((entry) => {
-          if (admin) return entry;
-          // Public fields are explicitly allowlisted, including summaries with no URLs.
-          // LAN/Tailscale viewers additionally get the local address of public
-          // entries, so their "Open locally" button has somewhere to go.
-          return {
-            id: entry.id,
-            title: entry.title,
-            description: entry.description,
-            icon: entry.icon,
-            category: entry.category,
-            machineId: entry.machineId,
-            visibility: entry.visibility,
-            enabled: true,
-            ...(entry.visibility === "public"
-              ? {
-                  externalUrl: entry.externalUrl,
-                  sourceUrl: entry.sourceUrl,
-                  docsUrl: entry.docsUrl,
-                  ...(viewerOnLocalNetwork && entry.localUrl
-                    ? { localUrl: entry.localUrl }
-                    : {}),
-                }
-              : {}),
-          };
-        });
+      filterDashboardEntries(entries, { admin, viewerOnLocalNetwork });
     const monitorStart = performance.now();
     const monitors = await getUptimeKumaMonitors(
       record.config.monitoring.uptimeKuma,

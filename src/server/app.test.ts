@@ -31,7 +31,10 @@ import {
   DEFAULT_CATEGORIES,
   machineKindLabel,
 } from "../data/catalog.ts";
-import { parseUptimeKumaStatusPageUrl } from "../data/catalog-shared.ts";
+import {
+  filterDashboardEntries,
+  parseUptimeKumaStatusPageUrl,
+} from "../data/catalog-shared.ts";
 
 const origin = "https://dashboard.example.test";
 async function instance(
@@ -303,6 +306,97 @@ test("local-only services are visible only from LAN, Tailscale, or a signed-in a
   // A forwarded header from a non-trusted socket is ignored: the request
   // arrives from loopback here, so spoofing a public address cannot happen
   // while the proxy itself is untrusted.
+});
+
+test("the LAN version matches the anonymous LAN view and the admin version keeps private entries", () => {
+  const entries: CatalogEntry[] = [
+    {
+      id: 1,
+      title: "private",
+      icon: "server.svg",
+      enabled: true,
+      visibility: "private",
+      localUrl: "http://192.168.1.10:1",
+      externalUrl: "https://private.example.test",
+      port: 1234,
+    },
+    {
+      id: 2,
+      title: "public",
+      icon: "server.svg",
+      enabled: true,
+      visibility: "public",
+      localUrl: "http://192.168.1.10:2",
+      externalUrl: "https://public.example.test",
+      sourceUrl: "https://source.example.test",
+      docsUrl: "https://docs.example.test",
+      port: 2345,
+    },
+    {
+      id: 3,
+      title: "summary",
+      icon: "server.svg",
+      enabled: true,
+      visibility: "summary",
+      localUrl: "http://192.168.1.10:3",
+      externalUrl: "https://summary.example.test",
+      sourceUrl: "https://summary-source.example.test",
+      docsUrl: "https://summary-docs.example.test",
+      port: 3456,
+      monitorStatus: { state: "up", monitor: "Summary" },
+    },
+    {
+      id: 4,
+      title: "local-only",
+      icon: "server.svg",
+      enabled: true,
+      visibility: "public",
+      localUrl: "http://192.168.1.10:4",
+    },
+    {
+      id: 5,
+      title: "disabled",
+      icon: "server.svg",
+      enabled: false,
+      visibility: "public",
+      externalUrl: "https://disabled.example.test",
+    },
+  ];
+  const lan = filterDashboardEntries(entries, {
+    admin: false,
+    viewerOnLocalNetwork: true,
+  });
+  assert.deepEqual(lan.map((entry) => entry.id), [2, 3, 4]);
+  const byId = new Map(lan.map((entry) => [entry.id, entry]));
+  assert.equal(byId.get(2)?.localUrl, "http://192.168.1.10:2");
+  assert.equal(byId.get(2)?.externalUrl, "https://public.example.test");
+  assert.equal(byId.get(2)?.sourceUrl, "https://source.example.test");
+  assert.equal(byId.get(2)?.docsUrl, "https://docs.example.test");
+  assert.equal(byId.get(3)?.localUrl, undefined);
+  assert.equal(byId.get(3)?.externalUrl, undefined);
+  assert.equal(byId.get(3)?.sourceUrl, undefined);
+  assert.equal(byId.get(3)?.docsUrl, undefined);
+  assert.deepEqual(byId.get(3)?.monitorStatus, {
+    state: "up",
+    monitor: "Summary",
+  });
+  assert.equal(byId.get(4)?.localUrl, "http://192.168.1.10:4");
+  assert.equal("port" in byId.get(2)!, false);
+
+  const remote = filterDashboardEntries(entries, {
+    admin: false,
+    viewerOnLocalNetwork: false,
+  });
+  assert.deepEqual(remote.map((entry) => entry.id), [2, 3]);
+  assert.equal(remote[0].localUrl, undefined);
+
+  const admin = filterDashboardEntries(entries, {
+    admin: true,
+    viewerOnLocalNetwork: false,
+  });
+  assert.deepEqual(admin.map((entry) => entry.id), [1, 2, 3, 4]);
+  assert.equal(admin[0].localUrl, "http://192.168.1.10:1");
+  assert.equal(admin[0].port, 1234);
 });
 
 test("writes require authentication and exact origin; logout and password reset revoke sessions", async (t) => {
@@ -1744,6 +1838,33 @@ test("the real SSR entry renders the landing page with the supplied year", () =>
   assert.match(markup, /2031/);
   assert.match(markup, /Giray/);
   assert.match(markup, /Stack/);
+  // The LAN version toggle is only rendered for signed-in administrators.
+  assert.doesNotMatch(markup, /type="checkbox"/);
+  assert.doesNotMatch(markup, /LAN version/);
+
+  config.services.push({
+    id: 2,
+    title: "Private Vault",
+    description: "Signed in only",
+    icon: "server.svg",
+    enabled: true,
+    visibility: "private",
+    machineId: 1,
+    localUrl: "http://{host}:3000",
+  });
+  const signedInMarkup = renderLanding(
+    "/",
+    { ...data, authenticated: true },
+    {
+      origin: "https://dashboard.example.test",
+      hostname: "dashboard.example.test",
+    },
+    2031,
+  );
+  assert.match(signedInMarkup, /type="checkbox"/);
+  assert.match(signedInMarkup, /LAN version/);
+  // The default signed-in view is the admin version.
+  assert.match(signedInMarkup, /Private Vault/);
 });
 
 test("footers display the package version", () => {

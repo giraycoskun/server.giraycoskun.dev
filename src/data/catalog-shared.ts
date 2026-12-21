@@ -193,6 +193,55 @@ export type ConfigRecord = {
 
 export type DashboardData = ConfigRecord & { authenticated: boolean };
 
+// Apply the same visibility and field allowlist the server uses for dashboard
+// responses. Signed-in admins receive full entries; anonymous LAN/Tailscale
+// viewers see non-private entries and local links, including local-only
+// services; remote viewers lose local-only entries and local links. The client
+// reuses this for the signed-in LAN version preview.
+export function filterDashboardEntries(
+  entries: CatalogEntry[],
+  viewer: { admin: boolean; viewerOnLocalNetwork: boolean },
+): CatalogEntry[] {
+  const localOnly = (entry: CatalogEntry) =>
+    Boolean(entry.localUrl) && !entry.externalUrl;
+  return entries
+    .filter(
+      (entry) =>
+        entry.enabled &&
+        (viewer.admin ||
+          (entry.visibility !== "private" &&
+            !(localOnly(entry) && !viewer.viewerOnLocalNetwork))),
+    )
+    .map((entry) => {
+      if (viewer.admin) return entry;
+      // Public fields are explicitly allowlisted, including summaries with no URLs.
+      // LAN/Tailscale viewers additionally get the local address of public
+      // entries, so their "Open locally" button has somewhere to go. Keep any
+      // monitor status already attached by the server for the client preview.
+      return {
+        id: entry.id,
+        title: entry.title,
+        description: entry.description,
+        icon: entry.icon,
+        category: entry.category,
+        machineId: entry.machineId,
+        visibility: entry.visibility,
+        enabled: true,
+        ...(entry.monitorStatus ? { monitorStatus: entry.monitorStatus } : {}),
+        ...(entry.visibility === "public"
+          ? {
+              externalUrl: entry.externalUrl,
+              sourceUrl: entry.sourceUrl,
+              docsUrl: entry.docsUrl,
+              ...(viewer.viewerOnLocalNetwork && entry.localUrl
+                ? { localUrl: entry.localUrl }
+                : {}),
+            }
+          : {}),
+      };
+    });
+}
+
 // Configs saved before the categories field exist without it; fall back to the
 // initial set at the edges.
 export function configCategories(config: DashboardConfig): string[] {
