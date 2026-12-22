@@ -1965,6 +1965,51 @@ test("the real SSR entry renders the landing page with the supplied year", () =>
   assert.match(signedInMarkup, /Private Vault/);
 });
 
+test("custom map layers stay click-through around their nodes", () => {
+  const config = emptyConfig("Map");
+  config.machines = [
+    {
+      id: 1,
+      name: "casa",
+      kind: "server",
+      networkIds: [1],
+      link: "lan",
+      mapPosition: { x: 47.8, y: 57.3 },
+    },
+  ];
+  config.networks = [
+    {
+      id: 1,
+      name: "Tailscale",
+      kind: "tailscale",
+      mapPosition: { x: 55.4, y: 79 },
+    },
+  ];
+  const markup = renderLanding(
+    "/",
+    {
+      instanceId: "map-layer-test",
+      revision: 1,
+      authenticated: false,
+      config,
+    },
+    {
+      origin: "https://dashboard.example.test",
+      hostname: "dashboard.example.test",
+    },
+    2031,
+  );
+  // Both full-canvas layers must ignore pointer events so they cannot cover
+  // each other's nodes; only the positioned nodes themselves accept input.
+  assert.equal(
+    (markup.match(/pointer-events-none absolute inset-0 z-10 block w-full/g) ?? [])
+      .length,
+    2,
+  );
+  assert.match(markup, /pointer-events-auto absolute flex min-w-0/);
+  assert.match(markup, /pointer-events-auto absolute flex w-auto/);
+});
+
 test("footers display the package version", () => {
   assert.equal(APP_VERSION, `v${packageVersion}`);
   const home = renderLanding(

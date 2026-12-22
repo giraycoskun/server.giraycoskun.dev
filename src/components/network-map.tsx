@@ -320,7 +320,7 @@ export function NetworkMap({
         }
         className={
           customLayout
-            ? "absolute flex min-w-0 -translate-x-1/2 -translate-y-1/2 items-center justify-center"
+            ? "pointer-events-auto absolute flex min-w-0 -translate-x-1/2 -translate-y-1/2 items-center justify-center"
             : hasNetworks
               ? "flex min-w-0 items-center justify-center"
               : "lg:absolute lg:-translate-x-1/2 lg:-translate-y-1/2"
@@ -657,7 +657,7 @@ export function NetworkMap({
           <div
             className={
               customLayout
-                ? "absolute inset-0 z-10 block w-full"
+                ? "pointer-events-none absolute inset-0 z-10 block w-full"
                 : `relative z-10 mt-8 grid w-full grid-cols-2 gap-3 sm:grid-cols-3 ${
                     hasNetworks
                       ? "items-stretch lg:mt-6 lg:grid-cols-4"
@@ -677,7 +677,7 @@ export function NetworkMap({
               aria-label="Networks"
               className={
                 customLayout
-                  ? "absolute inset-0 z-10 block w-full"
+                  ? "pointer-events-none absolute inset-0 z-10 block w-full"
                   : "relative z-10 mt-8 flex w-full flex-wrap items-start justify-center gap-x-5 gap-y-4 lg:mt-10"
               }
             >
@@ -707,7 +707,7 @@ export function NetworkMap({
                     }
                     className={
                       customLayout
-                        ? "absolute flex w-auto max-w-[7.5rem] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1 rounded-xl border border-transparent px-2 py-1.5"
+                        ? "pointer-events-auto absolute flex w-auto max-w-[7.5rem] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1 rounded-xl border border-transparent px-2 py-1.5"
                         : "flex w-24 flex-col items-center sm:w-28"
                     }
                   >
