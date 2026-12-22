@@ -330,10 +330,17 @@
 .admin-field input.admin-icon-file {
   display: none;
 }
-.admin-map-canvas {
-  position: relative;
+.admin-map-scroll {
   width: 100%;
   max-width: 64rem;
+  margin-inline: auto;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding-bottom: 4px;
+}
+.admin-map-canvas {
+  position: relative;
+  width: 64rem;
   height: 38rem;
   margin-inline: auto;
   overflow: hidden;
@@ -341,10 +348,15 @@
   border-radius: 14px;
   background-color: #0b1424;
   background-image:
-    radial-gradient(ellipse at center, rgba(34, 211, 238, 0.1), transparent 58%),
+    radial-gradient(ellipse at center, rgba(34, 211, 238, 0.12), transparent 58%),
     radial-gradient(rgba(255, 255, 255, 0.35) 1px, transparent 1px);
   background-size: auto, 24px 24px;
-  touch-action: none;
+}
+@media (min-width: 1024px) {
+  .admin-map-canvas {
+    width: 100%;
+    max-width: 64rem;
+  }
 }
 .admin-map-links {
   position: absolute;
@@ -362,9 +374,9 @@
   gap: 5px;
   transform: translate(-50%, -50%);
   pointer-events: none;
-  color: #bae6fd;
+  color: #e0f2fe;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.18em;
   text-transform: uppercase;
@@ -373,11 +385,11 @@
 .admin-map-wan > span:first-child {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 .admin-map-wan-core {
-  width: 12px;
-  height: 12px;
+  width: 16px;
+  height: 16px;
   border-radius: 999px;
   background: #cffafe;
   box-shadow: 0 0 20px rgba(34, 211, 238, 0.9);
@@ -390,20 +402,36 @@
   align-items: center;
   gap: 4px;
   width: max-content;
-  max-width: 7.5rem;
+  max-width: 11rem;
   padding: 6px 8px;
   border: 1px solid transparent;
   border-radius: 12px;
   background: transparent;
-  color: #e7ecf6;
+  color: #fff;
+  font-size: 14px;
+  line-height: 1.25;
+  text-align: center;
   cursor: grab;
   touch-action: none;
   user-select: none;
   transform: translate(-50%, -50%);
+  transition: background-color 0.2s, border-color 0.2s, opacity 0.2s;
 }
 .admin-shell .admin-map-node:hover {
-  background: rgba(255, 255, 255, 0.06);
-  border-color: rgba(255, 255, 255, 0.14);
+  background: transparent;
+  border-color: transparent;
+  color: #fff;
+}
+.admin-shell .admin-map-node:hover .admin-map-machine-ring {
+  border-color: rgba(103, 232, 249, 0.7);
+  color: #fff;
+  box-shadow: 0 0 32px rgba(34, 211, 238, 0.35);
+}
+.admin-shell .admin-map-node:hover .admin-map-network-box {
+  border-color: rgba(103, 232, 249, 0.7);
+  background: rgba(34, 211, 238, 0.1);
+  color: #cffafe;
+  box-shadow: 0 0 24px rgba(34, 211, 238, 0.22);
 }
 .admin-shell .admin-map-node.dragging {
   z-index: 20;
@@ -411,44 +439,82 @@
   background: rgba(34, 211, 238, 0.08);
   border-color: rgba(103, 232, 249, 0.45);
 }
+.admin-map-machine-icon,
+.admin-map-network-icon {
+  position: relative;
+  display: inline-flex;
+}
 .admin-map-machine-ring {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
+  width: 56px;
+  height: 56px;
   border-width: 2px;
   border-style: solid;
   border-radius: 999px;
   background: rgba(2, 6, 23, 0.95);
+  transition: border-color 0.2s, box-shadow 0.2s, color 0.2s;
 }
 .admin-map-network-box {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 54px;
-  height: 54px;
-  border: 1px dashed rgba(103, 232, 249, 0.55);
+  width: 68px;
+  height: 68px;
+  border: 1px dashed rgba(103, 232, 249, 0.35);
   border-radius: 12px;
-  background: rgba(34, 211, 238, 0.06);
-  color: #a5f3fc;
+  background: rgba(34, 211, 238, 0.04);
+  color: rgba(165, 243, 252, 0.8);
+  transition: border-color 0.2s, background-color 0.2s, box-shadow 0.2s,
+    color 0.2s;
+}
+.admin-map-badge {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  min-width: 20px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 999px;
+  background: #020617;
+  color: #cffafe;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+.admin-map-machine-icon .admin-map-badge {
+  top: -8px;
+  right: -8px;
+}
+.admin-map-network-icon .admin-map-badge {
+  top: -6px;
+  right: -6px;
 }
 .admin-map-label {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  color: #fff;
+  font-size: 14px;
   font-weight: 600;
   line-height: 1.25;
 }
 .admin-map-node small {
-  color: #8fa3c4;
+  color: rgba(255, 255, 255, 0.45);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 8px;
+  font-size: 9px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   white-space: nowrap;
+}
+.admin-map-node.admin-map-network-node small {
+  font-size: 10px;
 }
 .admin-map-empty {
   position: absolute;
@@ -459,11 +525,6 @@
   transform: translate(-50%, -50%);
   text-align: center;
   font-size: 13px;
-}
-@media (max-width: 700px) {
-  .admin-map-canvas {
-    height: 30rem;
-  }
 }
 .admin-check {
   display: flex;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
@@ -52,6 +52,7 @@ import { MachineIcon } from "../components/machine-icon.tsx";
 import { MACHINE_RINGS } from "../components/machine-visuals.ts";
 import { MonitorStatusBadge } from "../components/monitor-status-badge.tsx";
 import { NetworkKindIcon } from "../components/network-icon.tsx";
+import { LINK_STYLES } from "../components/network-visuals.ts";
 import "./admin.css";
 
 type Tab =
@@ -987,13 +988,18 @@ function NetworkManager({
 function MapLayoutEditor({
   machines,
   networks,
+  services,
+  projects,
   onChange,
 }: {
   machines: Machine[];
   networks: Network[];
+  services: CatalogEntry[];
+  projects: CatalogEntry[];
   onChange: (machines: Machine[], networks: Network[]) => void;
 }) {
   const canvasRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<
     | {
         kind: "machine" | "network";
@@ -1018,6 +1024,32 @@ function MapLayoutEditor({
     () => networks.filter((network) => networkHasMachines(network, machines)),
     [machines, networks],
   );
+  const hostedCounts = useMemo(() => {
+    const counts = new Map<number, number>();
+    for (const entry of [...services, ...projects]) {
+      if (!entry.enabled || entry.machineId === undefined) continue;
+      counts.set(entry.machineId, (counts.get(entry.machineId) ?? 0) + 1);
+    }
+    return counts;
+  }, [services, projects]);
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const center = () => {
+      if (scroller.scrollWidth > scroller.clientWidth) {
+        scroller.scrollLeft = (scroller.scrollWidth - scroller.clientWidth) / 2;
+      }
+    };
+    center();
+    let lastWidth = scroller.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (scroller.clientWidth === lastWidth) return;
+      lastWidth = scroller.clientWidth;
+      center();
+    });
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  }, []);
   const limitPosition = (position: MapPosition) => {
     const clamped = clampMapPosition(position);
     return {
@@ -1169,136 +1201,152 @@ function MapLayoutEditor({
           </button>
         </div>
       </div>
-      <div
-        ref={canvasRef}
-        className="admin-map-canvas"
-        aria-label="Map layout editor"
-      >
-        <svg
-          className="admin-map-links"
-          viewBox="0 0 100 100"
-          preserveAspectRatio="none"
-          aria-hidden="true"
+      <div ref={scrollRef} className="admin-map-scroll">
+        <div
+          ref={canvasRef}
+          className="admin-map-canvas"
+          aria-label="Map layout editor"
         >
-          {visibleNetworks.flatMap((network) => {
-            const from = layout.networks.get(network.id) ?? { x: 50, y: 78 };
-            return machines
-              .filter((machine) =>
-                (machine.networkIds ?? []).includes(network.id),
-              )
-              .map((machine) => {
-                const to = layout.machines.get(machine.id) ?? {
-                  x: 50,
-                  y: 50,
-                };
-                return (
-                  <line
-                    key={`${network.id}-${machine.id}`}
-                    x1={from.x}
-                    y1={from.y}
-                    x2={to.x}
-                    y2={to.y}
-                    stroke="rgba(34,211,238,0.45)"
-                    strokeWidth="1"
-                    strokeDasharray="3 5"
-                    vectorEffect="non-scaling-stroke"
-                  />
-                );
-              });
-          })}
+          <svg
+            className="admin-map-links"
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            {visibleNetworks.flatMap((network) => {
+              const from = layout.networks.get(network.id) ?? { x: 50, y: 78 };
+              return machines
+                .filter((machine) =>
+                  (machine.networkIds ?? []).includes(network.id),
+                )
+                .map((machine) => {
+                  const to = layout.machines.get(machine.id) ?? {
+                    x: 50,
+                    y: 50,
+                  };
+                  return (
+                    <line
+                      key={`${network.id}-${machine.id}`}
+                      x1={from.x}
+                      y1={from.y}
+                      x2={to.x}
+                      y2={to.y}
+                      stroke="rgba(34,211,238,0.45)"
+                      strokeWidth="1.25"
+                      strokeDasharray="3 5"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  );
+                });
+            })}
+            {machines.map((machine) => {
+              const to = layout.machines.get(machine.id) ?? { x: 50, y: 50 };
+              const from =
+                (machine.uplinkId !== undefined
+                  ? layout.machines.get(machine.uplinkId)
+                  : undefined) ?? layout.wan;
+              const style =
+                LINK_STYLES[machine.link ?? "lan"] ?? LINK_STYLES.lan;
+              return (
+                <line
+                  key={`uplink-${machine.id}`}
+                  x1={from.x}
+                  y1={from.y}
+                  x2={to.x}
+                  y2={to.y}
+                  stroke={style.stroke}
+                  strokeWidth={style.width}
+                  strokeDasharray={style.dash}
+                  vectorEffect="non-scaling-stroke"
+                />
+              );
+            })}
+          </svg>
+          <div
+            className="admin-map-wan"
+            style={{ left: `${layout.wan.x}%`, top: `${layout.wan.y}%` }}
+          >
+            <span>
+              <Globe size={18} /> {INTERNET_UPLINK_LABEL}
+            </span>
+            <span className="admin-map-wan-core" />
+          </div>
           {machines.map((machine) => {
-            const to = layout.machines.get(machine.id) ?? { x: 50, y: 50 };
-            const from =
-              (machine.uplinkId !== undefined
-                ? layout.machines.get(machine.uplinkId)
-                : undefined) ?? layout.wan;
+            const position = layout.machines.get(machine.id) ?? {
+              x: 50,
+              y: 50,
+            };
+            const key = `machine-${machine.id}`;
             return (
-              <line
-                key={`uplink-${machine.id}`}
-                x1={from.x}
-                y1={from.y}
-                x2={to.x}
-                y2={to.y}
-                stroke="rgba(148,163,184,0.4)"
-                strokeWidth="1"
-                strokeDasharray="4 5"
-                vectorEffect="non-scaling-stroke"
-              />
+              <button
+                key={key}
+                type="button"
+                {...nodeHandlers("machine", machine.id)}
+                className={`admin-map-node admin-map-machine-node ${dragging === key ? "dragging" : ""}`}
+                style={{ left: `${position.x}%`, top: `${position.y}%` }}
+                aria-label={`Drag ${machine.name} machine position`}
+                title={`Drag ${machine.name}`}
+              >
+                <span className="admin-map-machine-icon">
+                  <span
+                    className={`admin-map-machine-ring ${MACHINE_RINGS[machine.kind]}`}
+                  >
+                    <MachineIcon kind={machine.kind} className="h-7 w-7" />
+                  </span>
+                  <span className="admin-map-badge">
+                    {hostedCounts.get(machine.id) ?? 0}
+                  </span>
+                </span>
+                <span className="admin-map-label">{machine.name}</span>
+                <small>{machineKindLabel(machine.kind)}</small>
+              </button>
             );
           })}
-        </svg>
-        <div
-          className="admin-map-wan"
-          style={{ left: `${layout.wan.x}%`, top: `${layout.wan.y}%` }}
-        >
-          <span>
-            <Globe size={14} /> {INTERNET_UPLINK_LABEL}
-          </span>
-          <span className="admin-map-wan-core" />
-        </div>
-        {machines.map((machine) => {
-          const position = layout.machines.get(machine.id) ?? {
-            x: 50,
-            y: 50,
-          };
-          const key = `machine-${machine.id}`;
-          return (
-            <button
-              key={key}
-              type="button"
-              {...nodeHandlers("machine", machine.id)}
-              className={`admin-map-node ${dragging === key ? "dragging" : ""}`}
-              style={{ left: `${position.x}%`, top: `${position.y}%` }}
-              aria-label={`Drag ${machine.name} machine position`}
-              title={`Drag ${machine.name}`}
-            >
-              <span
-                className={`admin-map-machine-ring ${MACHINE_RINGS[machine.kind]}`}
+          {visibleNetworks.map((network) => {
+            const position = layout.networks.get(network.id) ?? {
+              x: 50,
+              y: 78,
+            };
+            const key = `network-${network.id}`;
+            const connected = machines.filter((machine) =>
+              (machine.networkIds ?? []).includes(network.id),
+            ).length;
+            return (
+              <button
+                key={key}
+                type="button"
+                {...nodeHandlers("network", network.id)}
+                className={`admin-map-node admin-map-network-node ${dragging === key ? "dragging" : ""}`}
+                style={{ left: `${position.x}%`, top: `${position.y}%` }}
+                aria-label={`Drag ${network.name} network position`}
+                title={`Drag ${network.name}`}
               >
-                <MachineIcon kind={machine.kind} className="h-5 w-5" />
-              </span>
-              <span className="admin-map-label">{machine.name}</span>
-              <small>{machineKindLabel(machine.kind)}</small>
-            </button>
-          );
-        })}
-        {visibleNetworks.map((network) => {
-          const position = layout.networks.get(network.id) ?? {
-            x: 50,
-            y: 78,
-          };
-          const key = `network-${network.id}`;
-          return (
-            <button
-              key={key}
-              type="button"
-              {...nodeHandlers("network", network.id)}
-              className={`admin-map-node ${dragging === key ? "dragging" : ""}`}
-              style={{ left: `${position.x}%`, top: `${position.y}%` }}
-              aria-label={`Drag ${network.name} network position`}
-              title={`Drag ${network.name}`}
-            >
-              <span className="admin-map-network-box">
-                <NetworkKindIcon
-                  kind={network.kind ?? "generic"}
-                  className="h-6 w-6"
-                />
-              </span>
-              <span className="admin-map-label">{network.name}</span>
-              <small>{networkKindLabel(network.kind ?? "generic")}</small>
-            </button>
-          );
-        })}
-        {!machines.length && (
-          <p className="admin-map-empty">
-            Add machines and networks in their tabs, then arrange them here.
-          </p>
-        )}
+                <span className="admin-map-network-icon">
+                  <span className="admin-map-network-box">
+                    <NetworkKindIcon
+                      kind={network.kind ?? "generic"}
+                      className="h-8 w-8"
+                    />
+                  </span>
+                  <span className="admin-map-badge">{connected}</span>
+                </span>
+                <span className="admin-map-label">{network.name}</span>
+                <small>{networkKindLabel(network.kind ?? "generic")}</small>
+              </button>
+            );
+          })}
+          {!machines.length && (
+            <p className="admin-map-empty">
+              Add machines and networks in their tabs, then arrange them here.
+            </p>
+          )}
+        </div>
       </div>
       <p className="admin-note">
         Positions are saved as percentages of the map canvas. On every screen,
         the topology map renders that layout on a 64rem × 38rem canvas with
-        matching node spacing, panning horizontally when space is narrow.
+        matching node sizes and spacing, panning horizontally when space is
+        narrow.
       </p>
     </>
   );
@@ -2163,6 +2211,8 @@ export default function AdminPage() {
               <MapLayoutEditor
                 machines={draft.machines ?? []}
                 networks={draft.networks ?? []}
+                services={draft.services}
+                projects={draft.projects}
                 onChange={(machines, networks) =>
                   setDraft((current) =>
                     current ? { ...current, machines, networks } : current,
