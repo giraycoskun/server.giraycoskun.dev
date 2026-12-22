@@ -93,13 +93,13 @@ function HostedEntryChip({
   kind: "service" | "project";
 }) {
   return (
-    <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-cyan-300/20 bg-cyan-400/5 px-2.5 py-1 text-xs text-white/75">
+    <span className="inline-flex min-w-0 max-w-full items-center gap-2 rounded-full border border-cyan-300/25 bg-cyan-400/[0.07] px-3 py-1.5 text-sm text-white/85">
       <CatalogIcon
         icon={entry.icon}
         fallback={
           kind === "project" ? "/default-project.svg" : "/service-icon.svg"
         }
-        className="h-4 w-4 shrink-0 rounded bg-white/90 object-contain p-0.5"
+        className="h-6 w-6 shrink-0 rounded-md bg-white/90 object-contain p-0.5"
       />
       <span className="min-w-0 truncate">{entry.title}</span>
     </span>
@@ -346,8 +346,8 @@ export function NetworkMap({
           onClick={() => navigate(`/machine/${machine.id}`)}
           className={`group relative flex flex-col items-center text-center transition duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/70 ${
             customLayout
-              ? "w-auto max-w-[7.5rem] gap-1 rounded-xl border border-transparent px-2 py-1.5"
-              : "w-full rounded-2xl p-2 lg:w-36"
+              ? "w-auto max-w-[11rem] gap-1 rounded-xl border border-transparent px-2 py-1.5"
+              : "w-full rounded-2xl p-2 lg:w-40"
           } ${isNetworkMember ? "bg-cyan-400/[0.05]" : ""} ${
             dimmed ? (customLayout ? "opacity-40" : "lg:opacity-40") : ""
           }`}
@@ -355,27 +355,27 @@ export function NetworkMap({
           <span className="relative">
             <span
               className={`relative flex items-center justify-center rounded-full border-2 bg-slate-950/95 transition duration-200 ${
-                customLayout ? "h-11 w-11" : "h-16 w-16"
+                customLayout ? "h-14 w-14" : "h-20 w-20"
               } ${highlighted ? "border-cyan-300/70 shadow-[0_0_32px_rgba(34,211,238,0.35)]" : `${MACHINE_RINGS[machine.kind]} group-hover:scale-105`}`}
             >
               <MachineIcon
                 kind={machine.kind}
-                className={customLayout ? "h-5 w-5" : "h-7 w-7"}
+                className={customLayout ? "h-7 w-7" : "h-9 w-9"}
               />
             </span>
             <span
               className={`absolute flex items-center justify-center rounded-full border border-white/15 bg-slate-950 px-1 font-mono font-bold text-cyan-100 ${
                 customLayout
-                  ? "-right-1.5 -top-1.5 h-4 min-w-4 text-[8px]"
-                  : "-right-1 -top-1 h-5 min-w-5 text-[9px]"
+                  ? "-right-2 -top-2 h-5 min-w-5 text-[10px]"
+                  : "-right-1.5 -top-1.5 h-6 min-w-6 text-[10px]"
               }`}
             >
               {machine.services.length + machine.projects.length}
             </span>
           </span>
           <span
-            className={`max-w-full truncate text-xs font-semibold text-white ${
-              customLayout ? "leading-tight" : "mt-1.5"
+            className={`max-w-full font-semibold leading-tight text-white ${
+              customLayout ? "truncate" : "mt-2"
             }`}
           >
             {machine.name}
@@ -383,14 +383,14 @@ export function NetworkMap({
           <span
             className={
               customLayout
-                ? "whitespace-nowrap font-mono text-[8px] uppercase tracking-[0.14em] text-white/35"
-                : "whitespace-nowrap font-mono text-[9px] uppercase tracking-[0.18em] text-white/35"
+                ? "whitespace-nowrap font-mono text-[9px] uppercase tracking-[0.14em] text-white/45"
+                : "whitespace-nowrap font-mono text-[10px] uppercase tracking-[0.18em] text-white/45"
             }
           >
             {machineKindLabel(machine.kind)}
           </span>
           {!customLayout && (
-            <span className="mt-0.5 h-0.5 w-6 rounded-full bg-transparent group-hover:bg-cyan-300/50" />
+            <span className="mt-1 h-0.5 w-8 rounded-full bg-transparent group-hover:bg-cyan-300/50" />
           )}
         </button>
       </div>
@@ -423,7 +423,7 @@ export function NetworkMap({
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="flex items-center gap-2 font-mono text-[10px] font-semibold uppercase tracking-[0.3em] text-cyan-300/80">
-              <Radar size={14} /> LAN map // home sector
+              <Radar size={18} /> LAN map // home sector
             </p>
             <h2 className="mt-1 text-2xl font-bold text-white sm:text-3xl">
               Network topology
@@ -460,7 +460,7 @@ export function NetworkMap({
           <span className="text-white/20">Links</span>
           {usedLinkKinds.map((kind) => (
             <span key={kind} className="inline-flex items-center gap-1.5">
-              <span className={`h-1.5 w-1.5 rounded-full ${LINK_DOTS[kind]}`} />
+              <span className={`h-2 w-2 rounded-full ${LINK_DOTS[kind]}`} />
               {NETWORK_LINK_LABELS[kind]}
             </span>
           ))}
@@ -626,30 +626,30 @@ export function NetworkMap({
             }
           >
             <span
-              className={`flex items-center gap-1.5 whitespace-nowrap font-mono text-[10px] font-bold uppercase text-sky-100 ${
+              className={`flex items-center gap-2 whitespace-nowrap font-mono text-xs font-bold uppercase text-sky-100 ${
                 customLayout ? "tracking-[0.18em]" : "tracking-[0.22em]"
               }`}
             >
-              <Globe size={14} className="shrink-0" />
+              <Globe size={18} className="shrink-0" />
               {INTERNET_UPLINK_LABEL}
             </span>
             {customLayout ? (
               <span
                 ref={routerRef}
                 aria-label="Internet (WAN) gateway core"
-                className="h-3 w-3 rounded-full bg-cyan-100 shadow-[0_0_20px_rgba(34,211,238,0.9)]"
+                className="h-4 w-4 rounded-full bg-cyan-100 shadow-[0_0_20px_rgba(34,211,238,0.9)]"
               />
             ) : (
               <span
                 ref={routerRef}
                 aria-label="Internet (WAN) gateway core"
-                className="relative flex h-12 w-12 items-center justify-center"
+                className="relative flex h-16 w-16 items-center justify-center"
               >
                 <span className="absolute -inset-2 rounded-full border border-dashed border-cyan-300/20" />
                 <span className="absolute inset-0 animate-ping rounded-full border border-cyan-300/15 [animation-duration:4s]" />
                 <span className="absolute inset-0 rounded-full border border-cyan-300/30" />
-                <span className="absolute inset-[9px] rounded-full border border-cyan-200/20" />
-                <span className="h-2 w-2 rounded-full bg-cyan-100 shadow-[0_0_22px_rgba(34,211,238,0.95)]" />
+                <span className="absolute inset-3 rounded-full border border-cyan-200/20" />
+                <span className="h-2.5 w-2.5 rounded-full bg-cyan-100 shadow-[0_0_22px_rgba(34,211,238,0.95)]" />
               </span>
             )}
           </div>
@@ -707,8 +707,8 @@ export function NetworkMap({
                     }
                     className={
                       customLayout
-                        ? "pointer-events-auto absolute flex w-auto max-w-[7.5rem] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1 rounded-xl border border-transparent px-2 py-1.5"
-                        : "flex w-24 flex-col items-center sm:w-28"
+                        ? "pointer-events-auto absolute flex w-auto max-w-[11rem] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1 rounded-xl border border-transparent px-2 py-1.5"
+                        : "flex w-28 flex-col items-center sm:w-32"
                     }
                   >
                     <button
@@ -737,8 +737,8 @@ export function NetworkMap({
                       }}
                       className={`relative flex shrink-0 cursor-pointer items-center justify-center rounded-xl border border-dashed transition duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/70 ${
                         customLayout
-                          ? "h-[3.375rem] w-[3.375rem]"
-                          : "aspect-square w-20 sm:w-24"
+                          ? "h-[4.25rem] w-[4.25rem]"
+                          : "aspect-square w-24 sm:w-28"
                       } ${
                         activeNetwork
                           ? "border-cyan-300/70 bg-cyan-400/[0.1] text-cyan-100 shadow-[0_0_24px_rgba(34,211,238,0.22)]"
@@ -747,26 +747,26 @@ export function NetworkMap({
                     >
                       <NetworkKindIcon
                         kind={network.kind}
-                        className={customLayout ? "h-6 w-6" : "h-7 w-7"}
+                        className={customLayout ? "h-8 w-8" : "h-9 w-9"}
                       />
                       <span
                         className={`absolute flex items-center justify-center rounded-full border border-white/15 bg-slate-950 px-1 font-mono font-bold text-cyan-100 ${
                           customLayout
-                            ? "-right-1 -top-1 h-4 min-w-4 text-[8px]"
-                            : "-right-1.5 -top-1.5 h-5 min-w-5 text-[9px]"
+                            ? "-right-1.5 -top-1.5 h-5 min-w-5 text-[10px]"
+                            : "-right-2 -top-2 h-6 min-w-6 text-[10px]"
                         }`}
                       >
                         {network.machineIds.length}
                       </span>
                     </button>
                     <span
-                      className={`max-w-full truncate text-xs font-semibold text-white ${
-                        customLayout ? "leading-tight" : "mt-1.5"
+                      className={`max-w-full text-sm font-semibold leading-tight text-white ${
+                        customLayout ? "truncate" : "mt-2"
                       }`}
                     >
                       {network.name}
                     </span>
-                    <span className="whitespace-nowrap font-mono text-[8px] uppercase tracking-[0.14em] text-white/35">
+                    <span className="whitespace-nowrap font-mono text-[10px] uppercase tracking-[0.14em] text-white/45">
                       {networkKindLabel(network.kind)}
                     </span>
                   </div>
@@ -779,25 +779,25 @@ export function NetworkMap({
 
         <div
           aria-live="polite"
-          className="relative z-10 mt-5 min-h-[5.5rem] rounded-xl border border-white/10 bg-black/40 p-3.5 backdrop-blur-md"
+          className="relative z-10 mt-6 min-h-[8rem] rounded-2xl border border-white/10 bg-black/45 p-5 backdrop-blur-md"
         >
           {active ? (
             <>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-[9px] uppercase tracking-[0.22em] text-cyan-300/70">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-cyan-300/75">
                   Scanning
                 </span>
-                <span className={`flex h-7 w-7 items-center justify-center rounded-lg border ${MACHINE_TINTS[active.kind]}`}>
-                  <MachineIcon kind={active.kind} className="h-3.5 w-3.5" />
+                <span className={`flex h-10 w-10 items-center justify-center rounded-xl border ${MACHINE_TINTS[active.kind]}`}>
+                  <MachineIcon kind={active.kind} className="h-5 w-5" />
                 </span>
-                <p className="min-w-0 max-w-full truncate text-sm font-semibold text-white">
+                <p className="min-w-0 max-w-full truncate text-base font-semibold text-white">
                   {active.name}
                 </p>
-                <span className="rounded border border-white/10 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-white/45">
+                <span className="rounded border border-white/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-white/50">
                   {machineKindLabel(active.kind)}
                 </span>
-                <span className="inline-flex min-w-0 max-w-full items-center gap-1 font-mono text-[9px] uppercase tracking-wider text-white/35">
-                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${LINK_DOTS[activeLink]}`} />
+                <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-white/40">
+                  <span className={`h-2 w-2 shrink-0 rounded-full ${LINK_DOTS[activeLink]}`} />
                   <span className="min-w-0 truncate">
                     {NETWORK_LINK_LABELS[activeLink]} →{" "}
                     {activeParent?.name ?? INTERNET_UPLINK_LABEL}
@@ -806,27 +806,27 @@ export function NetworkMap({
                 {activeNetworks.map((network) => (
                   <span
                     key={network.id}
-                    className="max-w-full min-w-0 truncate rounded border border-cyan-300/20 bg-cyan-400/5 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-cyan-100/60"
+                    className="max-w-full min-w-0 truncate rounded border border-cyan-300/20 bg-cyan-400/5 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-cyan-100/65"
                   >
                     {network.name}
                   </span>
                 ))}
-                <span className="ml-auto font-mono text-[10px] text-white/40">
+                <span className="ml-auto font-mono text-xs text-white/50">
                   {activeServices.length} SVC · {activeProjects.length} PRJ
                 </span>
               </div>
               {active.description && (
-                <p className="mt-2 text-xs leading-relaxed text-white/45">
+                <p className="mt-2.5 text-sm leading-relaxed text-white/55">
                   {active.description}
                 </p>
               )}
-              <div className="mt-2 grid gap-x-5 gap-y-2.5 sm:grid-cols-2">
+              <div className="mt-3.5 grid gap-x-6 gap-y-3 sm:grid-cols-2">
                 <div>
-                  <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-white/25">
+                  <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/40">
                     Hosted services
                   </p>
                   {activeServices.length ? (
-                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    <div className="mt-2 flex flex-wrap gap-2">
                       {activeServices.map((service) => (
                         <HostedEntryChip
                           key={service.id}
@@ -836,17 +836,17 @@ export function NetworkMap({
                       ))}
                     </div>
                   ) : (
-                    <p className="mt-1.5 text-xs text-white/35">
+                    <p className="mt-2 text-sm text-white/40">
                       No services attached.
                     </p>
                   )}
                 </div>
                 <div>
-                  <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-white/25">
+                  <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/40">
                     Hosted projects
                   </p>
                   {activeProjects.length ? (
-                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    <div className="mt-2 flex flex-wrap gap-2">
                       {activeProjects.map((project) => (
                         <HostedEntryChip
                           key={project.id}
@@ -856,51 +856,51 @@ export function NetworkMap({
                       ))}
                     </div>
                   ) : (
-                    <p className="mt-1.5 text-xs text-white/35">
+                    <p className="mt-2 text-sm text-white/40">
                       No projects attached.
                     </p>
                   )}
                 </div>
               </div>
-              <p className="mt-2 font-mono text-[9px] uppercase tracking-[0.16em] text-white/25">
+              <p className="mt-3.5 font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
                 Click the node to open its machine page
               </p>
             </>
           ) : hoveredNetwork ? (
             <>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-[9px] uppercase tracking-[0.22em] text-cyan-300/70">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-cyan-300/75">
                   Network
                 </span>
-                <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-cyan-400/30 bg-cyan-500/15 text-cyan-200">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-cyan-400/30 bg-cyan-500/15 text-cyan-200">
                   <NetworkKindIcon
                     kind={hoveredNetwork.kind}
-                    className="h-4 w-4"
+                    className="h-5 w-5"
                   />
                 </span>
-                <p className="min-w-0 max-w-full truncate text-sm font-semibold text-white">
+                <p className="min-w-0 max-w-full truncate text-base font-semibold text-white">
                   {hoveredNetwork.name}
                 </p>
-                <span className="rounded border border-white/10 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-white/45">
+                <span className="rounded border border-white/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-white/50">
                   {networkKindLabel(hoveredNetwork.kind)}
                 </span>
-                <span className="ml-auto font-mono text-[10px] text-white/40">
+                <span className="ml-auto font-mono text-xs text-white/50">
                   {hoveredNetworkMachines.length}{" "}
                   {hoveredNetworkMachines.length === 1 ? "NODE" : "NODES"}
                 </span>
               </div>
-              <p className="mt-2 font-mono text-[9px] uppercase tracking-[0.16em] text-white/25">
+              <p className="mt-3.5 font-mono text-[10px] uppercase tracking-[0.16em] text-white/40">
                 Connected machines
               </p>
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
+              <div className="mt-2 flex flex-wrap gap-2">
                 {hoveredNetworkMachines.map((machine) => (
                   <span
                     key={machine.id}
-                    className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-cyan-300/20 bg-cyan-400/5 px-2.5 py-1 text-xs text-white/75"
+                    className="inline-flex min-w-0 max-w-full items-center gap-2 rounded-full border border-cyan-300/25 bg-cyan-400/[0.07] px-3 py-1.5 text-sm text-white/85"
                   >
                     <MachineIcon
                       kind={machine.kind}
-                      className="h-3.5 w-3.5 shrink-0"
+                      className="h-5 w-5 shrink-0"
                     />
                     <span className="min-w-0 truncate">{machine.name}</span>
                   </span>
@@ -908,8 +908,8 @@ export function NetworkMap({
               </div>
             </>
           ) : (
-            <div className="flex h-full min-h-[3.5rem] items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-white/40">
-              <ScanLine size={14} className="shrink-0 text-cyan-300/60" />
+            <div className="flex h-full min-h-[5rem] items-center gap-3 font-mono text-xs uppercase tracking-[0.16em] text-white/50">
+              <ScanLine size={20} className="shrink-0 text-cyan-300/70" />
               Hover or tap a node to scan. Click a node to open its machine
               page.
             </div>
