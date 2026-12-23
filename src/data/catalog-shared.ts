@@ -139,11 +139,17 @@ export type Machine = {
   kind: MachineKind;
   description?: string;
   host?: string;
+  // Older configs omit this flag; machines default to hostable.
+  hostable?: boolean;
   networkIds: number[];
   uplinkId?: number;
   link: NetworkLinkKind;
   mapPosition?: MapPosition;
 };
+
+export function machineHostable(machine: { hostable?: boolean }) {
+  return machine.hostable !== false;
+}
 
 export type CatalogEntry = {
   id: number;

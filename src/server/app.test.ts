@@ -33,8 +33,10 @@ import {
 } from "../data/catalog.ts";
 import {
   filterDashboardEntries,
+  machineHostable,
   parseUptimeKumaStatusPageUrl,
 } from "../data/catalog-shared.ts";
+import { moveItem, reorderItems } from "../pages/admin-sortable.ts";
 
 const origin = "https://dashboard.example.test";
 async function instance(
@@ -2124,6 +2126,26 @@ test("getAppData resolves local URLs with the supplied client location", () => {
   assert.equal(localUrls.relative, "https://garage.example.test:8443/status");
 });
 
+test("sortable lists move items before and after their drag target", () => {
+  const items = ["a", "b", "c", "d"];
+  assert.deepEqual(moveItem(items, 0, 2, "after"), ["b", "c", "a", "d"]);
+  assert.deepEqual(moveItem(items, 3, 1, "before"), ["a", "d", "b", "c"]);
+  assert.deepEqual(moveItem(items, 2, 0, "before"), ["c", "a", "b", "d"]);
+  assert.equal(moveItem(items, 1, 1, "after"), items);
+  assert.equal(moveItem(items, -1, 2, "before"), items);
+  const entries = [{ id: 1 }, { id: 2 }, { id: 3 }];
+  assert.deepEqual(
+    reorderItems(
+      entries,
+      (entry) => String(entry.id),
+      "3",
+      "1",
+      "before",
+    ).map((entry) => entry.id),
+    [3, 1, 2],
+  );
+});
+
 test("missing assets 404 instead of the SPA shell; real assets cache immutably", async (t) => {
   const app = await instance(t);
   const missing = await app.request("/assets/nope.js", {
@@ -2396,6 +2418,56 @@ test("cloud machines are accepted and labeled for managed deployments", async (t
   );
   assert.equal(rejected.status, 400);
   assert.equal((await app.read(cookie)).config.machines[0].kind, "cloud");
+});
+
+test("machine hostable flags are optional and preserved", async (t) => {
+  const app = await instance(t);
+  const cookie = await app.login();
+  const record = await app.read(cookie);
+  const config = structuredClone(record.config);
+  config.machines = [
+    {
+      id: 1,
+      name: "router",
+      kind: "router",
+      hostable: false,
+      link: "lan",
+      networkIds: [],
+    },
+    {
+      id: 2,
+      name: "server",
+      kind: "server",
+      hostable: true,
+      link: "lan",
+      networkIds: [],
+    },
+    { id: 3, name: "legacy", kind: "server", link: "lan", networkIds: [] },
+  ];
+  const saved = await app.send(
+    "/api/admin/config",
+    { revision: record.revision, config },
+    cookie,
+    "PUT",
+  );
+  assert.equal(saved.status, 200);
+  const stored = await app.read(cookie);
+  assert.equal(stored.config.machines[0].hostable, false);
+  assert.equal(stored.config.machines[1].hostable, true);
+  assert.equal(stored.config.machines[2].hostable, undefined);
+  assert.equal(machineHostable(stored.config.machines[0]), false);
+  assert.equal(machineHostable(stored.config.machines[1]), true);
+  assert.equal(machineHostable(stored.config.machines[2]), true);
+  const invalid = structuredClone(stored.config);
+  invalid.machines[0].hostable = "no" as unknown as boolean;
+  const rejected = await app.send(
+    "/api/admin/config",
+    { revision: stored.revision, config: invalid },
+    cookie,
+    "PUT",
+  );
+  assert.equal(rejected.status, 400);
+  assert.equal((await app.read(cookie)).config.machines[0].hostable, false);
 });
 
 test("machine references and IDs are validated before saving", async (t) => {

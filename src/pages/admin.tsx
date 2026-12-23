@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   Upload,
   X,
+  GripVertical,
 } from "lucide-react";
 import { api, ApiError, notifyDashboardUpdated } from "../data/data.ts";
 import {
@@ -28,6 +29,7 @@ import {
   NETWORK_LINK_KINDS,
   NETWORK_LINK_LABELS,
   iconUrl,
+  machineHostable,
   machineKindLabel,
   networkKindLabel,
   parseUptimeKumaStatusPageUrl,
@@ -53,6 +55,12 @@ import { MACHINE_RINGS } from "../components/machine-visuals.ts";
 import { MonitorStatusBadge } from "../components/monitor-status-badge.tsx";
 import { NetworkKindIcon } from "../components/network-icon.tsx";
 import { LINK_STYLES } from "../components/network-visuals.ts";
+import {
+  moveItem,
+  reorderItems,
+  sortableStateClass,
+  useSortableList,
+} from "./admin-sortable.ts";
 import "./admin.css";
 
 type Tab =
@@ -115,6 +123,31 @@ function Field({
       {children}
       {hint && <small>{hint}</small>}
     </label>
+  );
+}
+
+function DragHandle({
+  id,
+  label,
+  drag,
+}: {
+  id: string;
+  label: string;
+  drag: ReturnType<typeof useSortableList>;
+}) {
+  return (
+    <span
+      className="admin-drag-handle"
+      title={`Drag ${label} to reorder`}
+      aria-hidden="true"
+      onPointerDown={(event) => drag.start(event, id)}
+      onPointerMove={drag.update}
+      onPointerUp={(event) => drag.finish(event, false)}
+      onPointerCancel={(event) => drag.finish(event, true)}
+      onLostPointerCapture={drag.clear}
+    >
+      <GripVertical size={15} />
+    </span>
   );
 }
 
@@ -219,6 +252,16 @@ function CategoryManager({
     onChange([...categories, value]);
     setName("");
   };
+  const listRef = useRef<HTMLDivElement>(null);
+  const sortable = useSortableList({
+    listRef,
+    ids: categories,
+    orientation: "horizontal",
+    onReorder: (sourceId, targetId, position) =>
+      onChange(
+        reorderItems(categories, (item) => item, sourceId, targetId, position),
+      ),
+  });
   return (
     <section className="admin-categories" aria-label="Service deployment labels">
       <div className="admin-section-heading">
@@ -227,9 +270,14 @@ function CategoryManager({
           <p>Shown on service cards next to the hosting machine. Services without a label show Other.</p>
         </div>
       </div>
-      <div className="admin-category-list">
+      <div className="admin-category-list" ref={listRef}>
         {categories.map((item) => (
-          <span className="admin-category" key={item}>
+          <span
+            className={`admin-category admin-sortable-item ${sortableStateClass(sortable.drag, item)}`}
+            key={item}
+            data-sortable-id={item}
+          >
+            <DragHandle id={item} label={item} drag={sortable} />
             {item}
             <small>{used.get(item) ? `${used.get(item)} in use` : "unused"}</small>
             <button
@@ -491,6 +539,21 @@ function MachineManager({
       ),
     );
   };
+  const listRef = useRef<HTMLDivElement>(null);
+  const sortable = useSortableList({
+    listRef,
+    ids: machines.map((item) => String(item.id)),
+    onReorder: (sourceId, targetId, position) =>
+      onChange(
+        reorderItems(
+          machines,
+          (item) => String(item.id),
+          sourceId,
+          targetId,
+          position,
+        ),
+      ),
+  });
   return (
     <>
       <div className="admin-section-heading">
@@ -511,6 +574,7 @@ function MachineManager({
                 id,
                 name: "New machine",
                 kind: "server",
+                hostable: true,
                 link: "lan",
                 networkIds: [],
               },
@@ -522,7 +586,7 @@ function MachineManager({
         </button>
       </div>
       <div className="admin-catalog">
-        <div className="admin-entry-list">
+        <div className="admin-entry-list" ref={listRef}>
           {!machines.length && (
             <p className="admin-empty">
               No machines yet. Add one for each computer, NAS, or server on
@@ -531,9 +595,15 @@ function MachineManager({
           )}
           {machines.map((item, index) => (
             <div
-              className={`admin-entry ${selected === item.id ? "selected" : ""}`}
+              className={`admin-entry admin-sortable-item ${selected === item.id ? "selected" : ""} ${sortableStateClass(sortable.drag, String(item.id))}`}
               key={item.id}
+              data-sortable-id={String(item.id)}
             >
+              <DragHandle
+                id={String(item.id)}
+                label={item.name}
+                drag={sortable}
+              />
               <button
                 type="button"
                 className="admin-entry-select"
@@ -546,7 +616,9 @@ function MachineManager({
                 <span>
                   {item.name}
                   <small>
-                    {machineKindLabel(item.kind)} · {attachedCount(item.id)}{" "}
+                    {machineKindLabel(item.kind)}
+                    {!machineHostable(item) && " · Not hostable"} ·{" "}
+                    {attachedCount(item.id)}{" "}
                     {attachedCount(item.id) === 1 ? "service" : "services"}
                     {attachedProjectCount(item.id) > 0 &&
                       ` · ${attachedProjectCount(item.id)} ${
@@ -634,6 +706,22 @@ function MachineManager({
                   placeholder="192.168.1.20"
                 />
               </Field>
+            </div>
+            <div className="admin-hostable">
+              <label className="admin-check">
+                <input
+                  type="checkbox"
+                  checked={machineHostable(machine)}
+                  onChange={(e) =>
+                    update({ hostable: e.target.checked })
+                  }
+                />
+                <span>Hostable</span>
+              </label>
+              <small>
+                Show the hosted count on the map node and list hosted services
+                and projects in the map hover panel.
+              </small>
             </div>
             <div className="admin-grid">
               <Field
@@ -812,6 +900,21 @@ function NetworkManager({
   const assignedCount = (id: number) =>
     machines.filter((machine) => (machine.networkIds ?? []).includes(id))
       .length;
+  const listRef = useRef<HTMLDivElement>(null);
+  const sortable = useSortableList({
+    listRef,
+    ids: networks.map((item) => String(item.id)),
+    onReorder: (sourceId, targetId, position) =>
+      onChange(
+        reorderItems(
+          networks,
+          (item) => String(item.id),
+          sourceId,
+          targetId,
+          position,
+        ),
+      ),
+  });
   return (
     <>
       <div className="admin-section-heading">
@@ -838,7 +941,7 @@ function NetworkManager({
         </button>
       </div>
       <div className="admin-catalog">
-        <div className="admin-entry-list">
+        <div className="admin-entry-list" ref={listRef}>
           {!networks.length && (
             <p className="admin-empty">
               No networks yet. Add one, then assign machines to it from the
@@ -847,9 +950,15 @@ function NetworkManager({
           )}
           {networks.map((item, index) => (
             <div
-              className={`admin-entry ${selected === item.id ? "selected" : ""}`}
+              className={`admin-entry admin-sortable-item ${selected === item.id ? "selected" : ""} ${sortableStateClass(sortable.drag, String(item.id))}`}
               key={item.id}
+              data-sortable-id={String(item.id)}
             >
+              <DragHandle
+                id={String(item.id)}
+                label={item.name}
+                drag={sortable}
+              />
               <button
                 type="button"
                 className="admin-entry-select"
@@ -1293,9 +1402,11 @@ function MapLayoutEditor({
                   >
                     <MachineIcon kind={machine.kind} className="h-7 w-7" />
                   </span>
-                  <span className="admin-map-badge">
-                    {hostedCounts.get(machine.id) ?? 0}
-                  </span>
+                  {machineHostable(machine) && (
+                    <span className="admin-map-badge">
+                      {hostedCounts.get(machine.id) ?? 0}
+                    </span>
+                  )}
                 </span>
                 <span className="admin-map-label">{machine.name}</span>
                 <small>{machineKindLabel(machine.kind)}</small>
@@ -1391,10 +1502,40 @@ function EntryEditor({
         item.id === selected ? { ...item, ...patch } : item,
       ),
     );
-  const move = (index: number, delta: number) => {
-    const next = [...entries];
-    [next[index], next[index + delta]] = [next[index + delta], next[index]];
-    onChange(next);
+  const searchText = search.toLowerCase();
+  const visibleEntries = entries.filter((item) =>
+    `${item.title} ${item.description} ${item.category} ${(item.tags ?? []).join(" ")} ${item.port}`
+      .toLowerCase()
+      .includes(searchText),
+  );
+  const listRef = useRef<HTMLDivElement>(null);
+  const sortable = useSortableList({
+    listRef,
+    ids: visibleEntries.map((item) => String(item.id)),
+    onReorder: (sourceId, targetId, position) =>
+      onChange(
+        reorderItems(
+          entries,
+          (item) => String(item.id),
+          sourceId,
+          targetId,
+          position,
+        ),
+      ),
+  });
+  const move = (visibleIndex: number, delta: number) => {
+    const source = visibleEntries[visibleIndex];
+    const target = visibleEntries[visibleIndex + delta];
+    if (!source || !target) return;
+    onChange(
+      reorderItems(
+        entries,
+        (item) => String(item.id),
+        String(source.id),
+        String(target.id),
+        delta < 0 ? "before" : "after",
+      ),
+    );
   };
   return (
     <>
@@ -1440,66 +1581,64 @@ function EntryEditor({
         />
       </Field>
       <div className="admin-catalog">
-        <div className="admin-entry-list">
+        <div className="admin-entry-list" ref={listRef}>
           {!entries.length && (
             <p className="admin-empty">
               No {kind}s yet. Add your first one or import an existing catalog
               in Backup.
             </p>
           )}
-          {entries.length > 0 &&
-            !entries.some((item) =>
-              `${item.title} ${item.description} ${item.category} ${(item.tags ?? []).join(" ")} ${item.port}`
-                .toLowerCase()
-                .includes(search.toLowerCase()),
-            ) && <p className="admin-empty">No matching entries.</p>}
-          {entries.map(
-            (item, index) =>
-              `${item.title} ${item.description} ${item.category} ${(item.tags ?? []).join(" ")} ${item.port}`
-                .toLowerCase()
-                .includes(search.toLowerCase()) && (
-                <div
-                  className={`admin-entry ${selected === item.id ? "selected" : ""}`}
-                  key={item.id}
-                >
-                  <button
-                    type="button"
-                    className="admin-entry-select"
-                    aria-pressed={selected === item.id}
-                    onClick={() => setSelected(item.id)}
-                  >
-                    <img src={iconUrl(item.icon)} alt="" />
-                    <span>
-                      {item.title}
-                      <small>
-                        {item.visibility === "summary"
-                          ? "Public summary"
-                          : item.visibility}{" "}
-                        {!item.enabled && "· Disabled"}
-                      </small>
-                    </span>
-                  </button>
-                  <div className="admin-order">
-                    <button
-                      type="button"
-                      aria-label={`Move ${item.title} up`}
-                      disabled={index === 0}
-                      onClick={() => move(index, -1)}
-                    >
-                      <ArrowUp size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Move ${item.title} down`}
-                      disabled={index === entries.length - 1}
-                      onClick={() => move(index, 1)}
-                    >
-                      <ArrowDown size={14} />
-                    </button>
-                  </div>
-                </div>
-              ),
+          {entries.length > 0 && !visibleEntries.length && (
+            <p className="admin-empty">No matching entries.</p>
           )}
+          {visibleEntries.map((item, index) => (
+            <div
+              className={`admin-entry admin-sortable-item ${selected === item.id ? "selected" : ""} ${sortableStateClass(sortable.drag, String(item.id))}`}
+              key={item.id}
+              data-sortable-id={String(item.id)}
+            >
+              <DragHandle
+                id={String(item.id)}
+                label={item.title}
+                drag={sortable}
+              />
+              <button
+                type="button"
+                className="admin-entry-select"
+                aria-pressed={selected === item.id}
+                onClick={() => setSelected(item.id)}
+              >
+                <img src={iconUrl(item.icon)} alt="" />
+                <span>
+                  {item.title}
+                  <small>
+                    {item.visibility === "summary"
+                      ? "Public summary"
+                      : item.visibility}{" "}
+                    {!item.enabled && "· Disabled"}
+                  </small>
+                </span>
+              </button>
+              <div className="admin-order">
+                <button
+                  type="button"
+                  aria-label={`Move ${item.title} up`}
+                  disabled={index === 0}
+                  onClick={() => move(index, -1)}
+                >
+                  <ArrowUp size={14} />
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Move ${item.title} down`}
+                  disabled={index === visibleEntries.length - 1}
+                  onClick={() => move(index, 1)}
+                >
+                  <ArrowDown size={14} />
+                </button>
+              </div>
+            </div>
+          ))}
         </div>
         {entry ? (
           <section className="admin-editor" aria-label={`Edit ${entry.title}`}>
@@ -1746,6 +1885,21 @@ export default function AdminPage() {
   const [monitoringPreview, setMonitoringPreview] =
     useState<MonitoringPreview>();
   const dirty = JSON.stringify(record?.config) !== JSON.stringify(draft);
+  const linksListRef = useRef<HTMLDivElement>(null);
+  const linksSortable = useSortableList({
+    listRef: linksListRef,
+    ids: (draft?.links ?? []).map((_, index) => String(index)),
+    onReorder: (sourceId, targetId, position) => {
+      if (!draft) return;
+      const links = moveItem(
+        draft.links,
+        Number(sourceId),
+        Number(targetId),
+        position,
+      );
+      if (links !== draft.links) setDraft({ ...draft, links });
+    },
+  });
 
   const fail = useCallback((error: unknown) => {
     setError(error instanceof Error ? error.message : "Request failed.");
@@ -2274,95 +2428,106 @@ export default function AdminPage() {
                     until you add them.
                   </p>
                 )}
-                {draft.links.map((link, index) => (
-                  <div className="admin-link-row" key={index}>
-                    <Field label={`Link ${index + 1} label`}>
-                      <input
-                        required
-                        value={link.name}
-                        onChange={(e) =>
-                          setDraft({
-                            ...draft,
-                            links: draft.links.map((item, i) =>
-                              i === index
-                                ? { ...item, name: e.target.value }
-                                : item,
-                            ),
-                          })
-                        }
-                      />
-                    </Field>
-                    <Field label="URL">
-                      <input
-                        required
-                        value={link.url}
-                        onChange={(e) =>
-                          setDraft({
-                            ...draft,
-                            links: draft.links.map((item, i) =>
-                              i === index
-                                ? { ...item, url: e.target.value }
-                                : item,
-                            ),
-                          })
-                        }
-                      />
-                    </Field>
-                    <Field label="Icon">
-                      <select
-                        value={link.icon}
-                        onChange={(e) =>
-                          setDraft({
-                            ...draft,
-                            links: draft.links.map((item, i) =>
-                              i === index
-                                ? {
-                                    ...item,
-                                    icon: e.target.value as typeof link.icon,
-                                  }
-                                : item,
-                            ),
-                          })
-                        }
-                      >
-                        {["link", "github", "linkedin", "file"].map((icon) => (
-                          <option key={icon}>{icon}</option>
-                        ))}
-                      </select>
-                    </Field>
-                    <div className="admin-actions">
-                      <button
-                        type="button"
-                        aria-label={`Move link ${index + 1} up`}
-                        disabled={index === 0}
-                        onClick={() => {
-                          const links = [...draft.links];
-                          [links[index - 1], links[index]] = [
-                            links[index],
-                            links[index - 1],
-                          ];
-                          setDraft({ ...draft, links });
-                        }}
-                      >
-                        <ArrowUp size={15} />
-                      </button>
-                      <button
-                        type="button"
-                        className="danger"
-                        aria-label={`Delete link ${index + 1}`}
-                        onClick={() => {
-                          if (window.confirm(`Delete ${link.name}?`))
+                <div className="admin-link-list" ref={linksListRef}>
+                  {draft.links.map((link, index) => (
+                    <div
+                      className={`admin-link-row admin-sortable-item ${sortableStateClass(linksSortable.drag, String(index))}`}
+                      key={index}
+                      data-sortable-id={String(index)}
+                    >
+                      <Field label={`Link ${index + 1} label`}>
+                        <input
+                          required
+                          value={link.name}
+                          onChange={(e) =>
                             setDraft({
                               ...draft,
-                              links: draft.links.filter((_, i) => i !== index),
-                            });
-                        }}
-                      >
-                        <Trash2 size={15} />
-                      </button>
+                              links: draft.links.map((item, i) =>
+                                i === index
+                                  ? { ...item, name: e.target.value }
+                                  : item,
+                              ),
+                            })
+                          }
+                        />
+                      </Field>
+                      <Field label="URL">
+                        <input
+                          required
+                          value={link.url}
+                          onChange={(e) =>
+                            setDraft({
+                              ...draft,
+                              links: draft.links.map((item, i) =>
+                                i === index
+                                  ? { ...item, url: e.target.value }
+                                  : item,
+                              ),
+                            })
+                          }
+                        />
+                      </Field>
+                      <Field label="Icon">
+                        <select
+                          value={link.icon}
+                          onChange={(e) =>
+                            setDraft({
+                              ...draft,
+                              links: draft.links.map((item, i) =>
+                                i === index
+                                  ? {
+                                      ...item,
+                                      icon: e.target.value as typeof link.icon,
+                                    }
+                                  : item,
+                              ),
+                            })
+                          }
+                        >
+                          {["link", "github", "linkedin", "file"].map((icon) => (
+                            <option key={icon}>{icon}</option>
+                          ))}
+                        </select>
+                      </Field>
+                      <div className="admin-actions">
+                        <DragHandle
+                          id={String(index)}
+                          label={link.name || `link ${index + 1}`}
+                          drag={linksSortable}
+                        />
+                        <button
+                          type="button"
+                          aria-label={`Move link ${index + 1} up`}
+                          disabled={index === 0}
+                          onClick={() => {
+                            const links = [...draft.links];
+                            [links[index - 1], links[index]] = [
+                              links[index],
+                              links[index - 1],
+                            ];
+                            setDraft({ ...draft, links });
+                          }}
+                        >
+                          <ArrowUp size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          className="danger"
+                          aria-label={`Delete link ${index + 1}`}
+                          onClick={() => {
+                            if (window.confirm(`Delete ${link.name}?`))
+                              setDraft({
+                                ...draft,
+                                links: draft.links.filter((_, i) => i !== index),
+                              });
+                          }}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </>
             )}
             {tab === "Monitoring" && (

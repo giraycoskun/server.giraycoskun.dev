@@ -5,6 +5,7 @@ import {
   INTERNET_UPLINK_LABEL,
   NETWORK_LINK_KINDS,
   NETWORK_LINK_LABELS,
+  machineHostable,
   machineKindLabel,
   networkKindLabel,
 } from "../data/catalog-shared.ts";
@@ -155,6 +156,7 @@ export function NetworkMap({
     : [];
   const activeServices = active?.services ?? [];
   const activeProjects = active?.projects ?? [];
+  const activeHostable = active ? machineHostable(active) : false;
   const activeLink = active?.link ?? "lan";
   const serviceCount = machines.reduce(
     (total, machine) => total + machine.services.length,
@@ -343,15 +345,17 @@ export function NetworkMap({
                 className={customLayout ? "h-7 w-7" : "h-9 w-9"}
               />
             </span>
-            <span
-              className={`absolute flex items-center justify-center rounded-full border border-white/15 bg-slate-950 px-1 font-mono font-bold text-cyan-100 ${
-                customLayout
-                  ? "-right-2 -top-2 h-5 min-w-5 text-[10px]"
-                  : "-right-1.5 -top-1.5 h-6 min-w-6 text-[10px]"
-              }`}
-            >
-              {machine.services.length + machine.projects.length}
-            </span>
+            {machineHostable(machine) && (
+              <span
+                className={`absolute flex items-center justify-center rounded-full border border-white/15 bg-slate-950 px-1 font-mono font-bold text-cyan-100 ${
+                  customLayout
+                    ? "-right-2 -top-2 h-5 min-w-5 text-[10px]"
+                    : "-right-1.5 -top-1.5 h-6 min-w-6 text-[10px]"
+                }`}
+              >
+                {machine.services.length + machine.projects.length}
+              </span>
+            )}
           </span>
           <span
             className={`max-w-full font-semibold leading-tight text-white ${
@@ -791,57 +795,66 @@ export function NetworkMap({
                     {network.name}
                   </span>
                 ))}
-                <span className="ml-auto font-mono text-xs text-white/50">
-                  {activeServices.length} SVC · {activeProjects.length} PRJ
-                </span>
+                {!activeHostable && (
+                  <span className="rounded border border-white/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-white/35">
+                    Not hostable
+                  </span>
+                )}
+                {activeHostable && (
+                  <span className="ml-auto font-mono text-xs text-white/50">
+                    {activeServices.length} SVC · {activeProjects.length} PRJ
+                  </span>
+                )}
               </div>
               {active.description && (
                 <p className="mt-2.5 text-sm leading-relaxed text-white/55">
                   {active.description}
                 </p>
               )}
-              <div className="mt-3.5 grid gap-x-6 gap-y-3 sm:grid-cols-2">
-                <div>
-                  <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/40">
-                    Hosted services
-                  </p>
-                  {activeServices.length ? (
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {activeServices.map((service) => (
-                        <HostedEntryChip
-                          key={service.id}
-                          entry={service}
-                          kind="service"
-                        />
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="mt-2 text-sm text-white/40">
-                      No services attached.
+              {activeHostable && (
+                <div className="mt-3.5 grid gap-x-6 gap-y-3 sm:grid-cols-2">
+                  <div>
+                    <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/40">
+                      Hosted services
                     </p>
-                  )}
-                </div>
-                <div>
-                  <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/40">
-                    Hosted projects
-                  </p>
-                  {activeProjects.length ? (
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {activeProjects.map((project) => (
-                        <HostedEntryChip
-                          key={project.id}
-                          entry={project}
-                          kind="project"
-                        />
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="mt-2 text-sm text-white/40">
-                      No projects attached.
+                    {activeServices.length ? (
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {activeServices.map((service) => (
+                          <HostedEntryChip
+                            key={service.id}
+                            entry={service}
+                            kind="service"
+                          />
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="mt-2 text-sm text-white/40">
+                        No services attached.
+                      </p>
+                    )}
+                  </div>
+                  <div>
+                    <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/40">
+                      Hosted projects
                     </p>
-                  )}
+                    {activeProjects.length ? (
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {activeProjects.map((project) => (
+                          <HostedEntryChip
+                            key={project.id}
+                            entry={project}
+                            kind="project"
+                          />
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="mt-2 text-sm text-white/40">
+                        No projects attached.
+                      </p>
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
               <p className="mt-3.5 font-mono text-[10px] uppercase tracking-[0.16em] text-white/35">
                 Click the node to open its machine page
               </p>

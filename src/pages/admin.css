@@ -538,6 +538,20 @@
   height: 16px;
   accent-color: #938bff;
 }
+.admin-hostable {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 20px;
+}
+.admin-hostable .admin-check {
+  margin: 0;
+}
+.admin-hostable small {
+  padding-left: 26px;
+  color: #a8b6ce;
+  font-size: 12px;
+  line-height: 1.5;
+}
 .admin-catalog {
   display: grid;
   grid-template-columns: minmax(230px, 0.85fr) minmax(0, 1.3fr);
@@ -553,7 +567,6 @@
   gap: 4px;
   border: 1px solid #303e57;
   border-radius: 8px;
-  overflow: hidden;
 }
 .admin-entry.selected {
   border-color: #938bff;
@@ -594,6 +607,87 @@
   padding: 3px;
   border: 0;
   background: transparent;
+}
+.admin-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 24px;
+  min-height: 24px;
+  border-radius: 5px;
+  color: #7385a8;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+.admin-sortable-item:hover .admin-drag-handle {
+  color: #dbe4f5;
+}
+.admin-drag-handle:hover {
+  background: #263655;
+  color: #fff;
+}
+.admin-sortable-item.dragging .admin-drag-handle {
+  color: #c7c2ff;
+  cursor: grabbing;
+}
+.admin-entry > .admin-drag-handle {
+  border-radius: 7px 0 0 7px;
+}
+.admin-sortable-item {
+  position: relative;
+  transition: opacity 0.15s ease;
+}
+.admin-sortable-item.dragging {
+  opacity: 0.55;
+}
+.admin-sortable-item.drop-before::before,
+.admin-sortable-item.drop-after::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 3px;
+  border-radius: 999px;
+  background: #b3adff;
+  box-shadow: 0 0 12px rgba(147, 139, 255, 0.8);
+  pointer-events: none;
+  z-index: 4;
+}
+.admin-sortable-item.drop-before::before {
+  top: -6px;
+}
+.admin-sortable-item.drop-after::after {
+  bottom: -6px;
+}
+.admin-category .admin-drag-handle {
+  width: auto;
+  margin-left: -6px;
+}
+.admin-category .admin-drag-handle svg {
+  width: 13px;
+  height: 13px;
+}
+.admin-category.dragging .admin-drag-handle {
+  cursor: grabbing;
+}
+.admin-category.drop-before::before,
+.admin-category.drop-after::after {
+  top: 1px;
+  bottom: 1px;
+  left: auto;
+  right: auto;
+  width: 3px;
+  height: auto;
+}
+.admin-category.drop-before::before {
+  left: -7px;
+}
+.admin-category.drop-after::after {
+  right: -7px;
 }
 .admin-editor {
   min-width: 0;

@@ -20,6 +20,7 @@ export {
   configCategories,
   configMachines,
   configNetworks,
+  machineHostable,
   machineKindLabel,
   networkKindLabel,
 } from "./catalog-shared.ts";
@@ -102,6 +103,9 @@ export const machineSchema = z.object({
   name: text(80).min(1),
   kind: z.enum(MACHINE_KINDS).default("server"),
   description: text(300).optional(),
+  // Hostable machines show their hosted count on the map and hosted lists on
+  // hover. Configs saved before this flag existed default to hostable.
+  hostable: z.boolean().optional(),
   // Published with the topology map for every visitor.
   host: text(253).optional(),
   // Machines assigned to the same network are drawn inside one dashed square
