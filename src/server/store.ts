@@ -15,6 +15,9 @@ import type { ConfigRecord, DashboardConfig } from "../data/catalog.ts";
 const deriveKey = promisify(scrypt);
 export const tokenHash = (token: string) =>
   createHash("sha256").update(token).digest("hex");
+// Persistent admin sessions survive browser restarts; logout and password
+// changes still revoke them immediately.
+export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 export class Store {
   db: DatabaseSync;
@@ -131,7 +134,7 @@ export class Store {
     const token = randomBytes(32).toString("hex");
     this.db
       .prepare("INSERT INTO sessions VALUES (?, ?)")
-      .run(tokenHash(token), Date.now() + 8 * 60 * 60 * 1000);
+      .run(tokenHash(token), Date.now() + SESSION_TTL_MS);
     return token;
   }
 

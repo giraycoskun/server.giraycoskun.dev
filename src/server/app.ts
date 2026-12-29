@@ -22,7 +22,7 @@ import type {
   DashboardData,
   CatalogEntry,
 } from "../data/catalog.ts";
-import { Store } from "./store.ts";
+import { Store, SESSION_TTL_MS } from "./store.ts";
 import { attachMonitorStatuses, getUptimeKumaMonitors } from "./uptime-kuma.ts";
 import { isLocalNetwork } from "./client-network.ts";
 
@@ -347,7 +347,7 @@ export function createApp(
     res
       .cookie(cookieName, store.newSession(), {
         ...cookieOptions,
-        maxAge: 8 * 60 * 60 * 1000,
+        maxAge: SESSION_TTL_MS,
       })
       .json({ authenticated: true });
   });

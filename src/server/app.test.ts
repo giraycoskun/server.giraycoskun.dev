@@ -12,7 +12,7 @@ import { brotliCompressSync } from "node:zlib";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { StaticRouter } from "react-router-dom";
-import { Store } from "./store.ts";
+import { Store, SESSION_TTL_MS } from "./store.ts";
 import { nextReleaseVersion, updatePackageVersion } from "./release.ts";
 import { createApp } from "./app.ts";
 import { render as renderLanding } from "../entry-server.tsx";
@@ -102,6 +102,8 @@ async function instance(
     assert.match(setCookie, /HttpOnly/);
     assert.match(setCookie, /Secure/);
     assert.match(setCookie, /SameSite=Strict/);
+    assert.match(setCookie, new RegExp(`Max-Age=${SESSION_TTL_MS / 1000}`));
+    assert.match(setCookie, /Expires=/);
     return setCookie.split(";")[0];
   };
   const read = async (cookie: string): Promise<ConfigRecord> =>
@@ -537,7 +539,11 @@ test("writes require authentication and exact origin; logout and password reset 
     });
   assert.equal((await portalLogin("portal.example.test", "portal.example.test")).status, 401);
   assert.equal((await portalLogin("portal.example.test", "attacker.example.test")).status, 403);
-  await app.send("/api/logout", {}, cookie);
+  const logout = await app.send("/api/logout", {}, cookie);
+  assert.match(
+    logout.headers.get("set-cookie") ?? "",
+    /Expires=Thu, 01 Jan 1970 00:00:00 GMT/,
+  );
   assert.equal(
     (await app.request("/api/admin/config", { headers: { Cookie: cookie } }))
       .status,
@@ -555,8 +561,15 @@ test("writes require authentication and exact origin; logout and password reset 
 test("sessions expire and login attempts are throttled even with spoofed forwarding headers", async (t) => {
   const app = await instance(t);
   const cookie = await app.login();
-  const later = Date.now() + 9 * 60 * 60 * 1000;
-  t.mock.method(Date, "now", () => later);
+  const issued = Date.now();
+  let now = issued + SESSION_TTL_MS - 60_000;
+  t.mock.method(Date, "now", () => now);
+  assert.equal(
+    (await app.request("/api/admin/config", { headers: { Cookie: cookie } }))
+      .status,
+    200,
+  );
+  now = issued + SESSION_TTL_MS + 60_000;
   assert.equal(
     (await app.request("/api/admin/config", { headers: { Cookie: cookie } }))
       .status,

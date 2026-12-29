@@ -224,8 +224,8 @@ The tests cover anonymous field filtering, public topology and private-entry vis
 
 ## Security notes
 
-- Passwords use scrypt with a per-installation salt; sessions are random tokens stored as SHA-256 hashes and expire after eight hours.
-- Cookies are `HttpOnly`, `SameSite=Strict`, and `Secure` when `PUBLIC_ORIGIN` is HTTPS. The production cookie uses the `__Host-` prefix.
+- Passwords use scrypt with a per-installation salt; sessions are random tokens stored as SHA-256 hashes and expire after thirty days. Logout and password changes revoke sessions immediately.
+- Cookies are persistent (30-day `Max-Age`), `HttpOnly`, `SameSite=Strict`, and `Secure` when `PUBLIC_ORIGIN` is HTTPS, so a valid admin session survives a browser restart. The production cookie uses the `__Host-` prefix.
 - Login is throttled per peer address. Only set `TRUSTED_PROXIES` when the proxy overwrites forwarding headers.
 - Writes are checked against `PUBLIC_ORIGIN` or the browser-facing host supplied by the reverse proxy. Proxies must preserve `Host` or overwrite `X-Forwarded-Host` and `X-Forwarded-Proto`.
 - Private data requires sign-in. Network location is not treated as authentication for private entries.
