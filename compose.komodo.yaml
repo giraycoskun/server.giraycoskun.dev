@@ -5,7 +5,7 @@ services:
     restart: unless-stopped
     environment:
       PUBLIC_ORIGIN: https://vps.giraycoskun.dev
-      TRUSTED_PROXIES: 172.18.0.2/32
+      TRUSTED_PROXIES: 172.18.255.254/32
       INSTANCE_NAME: Giray's Homelab & VPS
     volumes:
       - dashboard-data:/data
