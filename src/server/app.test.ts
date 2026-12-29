@@ -1974,10 +1974,16 @@ test("the real SSR entry renders the landing page with the supplied year", () =>
     },
     2031,
   );
-  assert.match(signedInMarkup, /type="checkbox"/);
+  const toggle = signedInMarkup.match(/<input[^>]*type="checkbox"[^>]*>/)?.[0];
+  assert.ok(toggle);
+  assert.doesNotMatch(toggle, /checked/);
   assert.match(signedInMarkup, /LAN version/);
-  // The default signed-in view is the admin version.
-  assert.match(signedInMarkup, /Private Vault/);
+  // The default signed-in view is the public version: private entries and
+  // local links stay hidden until the LAN version checkbox is checked.
+  assert.match(signedInMarkup, /Local App/);
+  assert.match(signedInMarkup, /https:\/\/app\.example\.test/);
+  assert.doesNotMatch(signedInMarkup, /192\.168\.1\.20:8080/);
+  assert.doesNotMatch(signedInMarkup, /Private Vault/);
 });
 
 test("custom map layers stay click-through around their nodes", () => {

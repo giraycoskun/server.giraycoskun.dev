@@ -191,16 +191,16 @@ function HomeServerLanding({
   const { data, error, reload } = useDashboard(seedData);
   const [showLanVersion, setShowLanVersion] = useState(false);
   const viewConfig = useMemo(() => {
-    if (!data?.authenticated || !showLanVersion) return data?.config;
+    if (!data?.authenticated) return data?.config;
     return {
       ...data.config,
       services: filterDashboardEntries(data.config.services, {
         admin: false,
-        viewerOnLocalNetwork: true,
+        viewerOnLocalNetwork: showLanVersion,
       }),
       projects: filterDashboardEntries(data.config.projects, {
         admin: false,
-        viewerOnLocalNetwork: true,
+        viewerOnLocalNetwork: showLanVersion,
       }),
     };
   }, [data, showLanVersion]);
@@ -302,7 +302,7 @@ function HomeServerLanding({
       <div className="fixed right-4 top-4 z-50 flex items-center gap-2">
         {data.authenticated && (
           <label
-            title="Show the LAN version instead of the admin version"
+            title="Show the LAN version instead of the public version"
             className={`flex h-10 cursor-pointer select-none items-center gap-2 rounded-full border px-3.5 font-mono text-[10px] font-semibold uppercase tracking-[0.16em] backdrop-blur-sm transition focus-within:ring-2 focus-within:ring-white/30 ${
               showLanVersion
                 ? "border-cyan-300/40 bg-cyan-400/15 text-cyan-50"
